@@ -581,6 +581,16 @@ CATALOGO_EMTB = [
         "recorrido_mm": 180,
     },
     {
+        "patrones": ["raymon durok"],
+        "peso_kg": 24.5,
+        "bateria_wh_default": 800,
+        "motor": "Avinox M2",
+        "cuadro_material": "Aluminio",
+        "suspension_trasera": "si",
+        "modalidad": "Enduro",
+        "recorrido_mm": 150,
+    },
+    {
         "patrones": ["moustache samedi 29 trail", "samedi 29 trail"],
         "peso_kg": 23.3,
         "bateria_wh_default": 625,

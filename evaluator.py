@@ -158,6 +158,7 @@ _PATRONES_MODELO_FULL_POWER_PESADA = (
     "raymon korak",
     "raymon ravor",
     "raymon tarok",
+    "raymon durok",
     "youin ",
     "focus thron",
     "giant reign",

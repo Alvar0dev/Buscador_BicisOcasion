@@ -4733,6 +4733,61 @@ def test_prestashop_bicimarket_colores_y_boton_no_disponible():
         assert det_mc.get("talla") == "M" and det_mc.get("disponible") is not False
 
 
+def test_bloqueo_raymon_durok_full_power():
+    """Bloquea Raymon Durok (Enduro/Avinox 24.5 kg) en pre-filtros y catálogo antes de Gemini."""
+    from evaluator import (
+        es_full_power_o_pesada,
+        pasa_filtros_estrictos,
+        pasa_prefiltro_black_friday,
+        pasa_prefiltro_respaldo_black_friday,
+    )
+    from gemini_classifier import completar_con_catalogo
+
+    b_durok = bici_prueba(
+        sitio="Bicimarket",
+        bici_id="bicimarket-61671",
+        titulo="Raymon Durok Comp",
+        precio=3799.0,
+        pvp_original=None,
+        km=0,
+        peso_kg=None,
+        bateria_wh=None,
+        motor=None,
+        modalidad=None,
+        recorrido_mm=None,
+        suspension_trasera="si",
+    )
+    es_fp, _ = es_full_power_o_pesada(b_durok)
+    assert es_fp is True, "Debió bloquear Raymon Durok Comp como Full Power/pesada"
+    ok_bf, _ = pasa_prefiltro_black_friday(b_durok)
+    assert ok_bf is False, "Debió descartar Raymon Durok Comp en pre-filtro Black Friday"
+    ok_resp, _ = pasa_prefiltro_respaldo_black_friday(b_durok)
+    assert ok_resp is False, "Debió descartar Raymon Durok Comp en pre-filtro respaldo Beast"
+
+    b_durok_rebajada = bici_prueba(
+        sitio="Bicimarket",
+        bici_id="bicimarket-61671-rebaja",
+        titulo="Raymon Durok Comp",
+        precio=3299.0,
+        pvp_original=None,
+        km=0,
+        peso_kg=None,
+        bateria_wh=None,
+        motor=None,
+        modalidad=None,
+        recorrido_mm=None,
+        suspension_trasera="si",
+    )
+    ok_diario, motivo_diario = pasa_filtros_estrictos(b_durok_rebajada)
+    assert ok_diario is False and "Full Power" in motivo_diario, f"Debió descartar Raymon Durok en Diario por Full Power: {ok_diario}, {motivo_diario}"
+
+    b_cat = completar_con_catalogo(b_durok, aplicar_heuristica_peso=False)
+    assert b_cat.peso_kg is not None and b_cat.peso_kg >= 21.0, f"Falta peso >= 21 kg en CATALOGO_EMTB: {b_cat.peso_kg}"
+    assert b_cat.bateria_wh == 800
+    assert b_cat.modalidad == "Enduro"
+    assert b_cat.recorrido_mm == 150
+
+
 if __name__ == "__main__":
     import requests as _req
 
@@ -4794,4 +4849,5 @@ if __name__ == "__main__":
         test_umbrales_borde_bh_sniper_cache_y_lock()
         test_auditoria_27nov_modelos_2027_full_power_y_focus_sam()
         test_prestashop_bicimarket_colores_y_boton_no_disponible()
+        test_bloqueo_raymon_durok_full_power()
         print("Todas las pruebas pasaron (GREEN).")
