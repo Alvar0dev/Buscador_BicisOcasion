@@ -4826,6 +4826,60 @@ def test_bloqueo_olympia_ex900_full_power():
         assert b_cat.recorrido_mm == 150
 
 
+def test_t1_bicispasaje_scraper():
+    """S1: Valida BicispasajeScraper (SITIOS[9], requests directo, PrestaShop y corte de precio)."""
+    from scrapers.bicispasaje import BicispasajeScraper
+    import main as _main
+
+    assert len(cfg.SITIOS) >= 10 and cfg.SITIOS[9].nombre == "Bicispasaje"
+    assert cfg.SITIOS[9].es_tienda_nueva is True and cfg.SITIOS[9].garantia_anos == 3
+    assert cfg.es_sitio_tienda_nueva("Bicispasaje") is True
+    assert _main.SCRAPERS.get("Bicispasaje") is BicispasajeScraper
+    assert BicispasajeScraper.usar_requests_primero is True
+    assert "?order=" not in cfg.SITIOS[9].seccion_emtb
+
+    sc = BicispasajeScraper(cfg.SITIOS[9])
+    html_p1 = """
+    <html><body>
+      <article class="product-miniature js-product-miniature" data-id-product="15685">
+        <span class="h3 product-title">
+          <a href="https://www.bicispasaje.es/es/montana/15685-166187-bicicleta-mmr-kaizen-30-2025.html#/30-colores_todos-rojo/3632-accesorio-sin_extender_powermore/4326-tamano_marco-m_de_170_a_182_m">Bicicleta MMR Kaizen 30 2025</a>
+        </span>
+        <div class="product-price-and-shipping">
+          <span class="price" itemprop="price">2.799,00 €</span>
+          <span class="regular-price">5.999,00 €</span>
+        </div>
+      </article>
+      <article class="product-miniature js-product-miniature" data-id-product="99999">
+        <ul class="product-flags"><li class="product-flag out-of-stock">Agotado</li></ul>
+        <span class="h3 product-title"><a href="/es/montana/99999-agotada.html">Bicicleta Orbea Rise Agotada</a></span>
+        <div class="product-price-and-shipping"><span class="price">2.500,00 €</span></div>
+      </article>
+    </body></html>
+    """
+    html_p2_cara = """
+    <html><body>
+      <article class="product-miniature js-product-miniature" data-id-product="22480">
+        <span class="h3 product-title"><a href="/es/montana/22480-haibike-lyke.html">Bicicleta Haibike LYKE CF 11</a></span>
+        <div class="product-price-and-shipping">
+          <span class="price" itemprop="price">4.299,20 €</span>
+          <span class="regular-price">8.000,00 €</span>
+        </div>
+      </article>
+    </body></html>
+    """
+    with patch("scraper_base.obtener_html_requests_simple", side_effect=[html_p1, html_p2_cara]) as m_req, \
+         patch("scraper_base.Fetcher.get") as m_f:
+        res = sc.extraer_bicicletas()
+    assert m_req.call_count == 2 and not m_f.called
+    assert len(res) == 2
+    kaizen = res[0]
+    assert kaizen.bici_id == "bicispasaje-15685" and kaizen.sitio == "Bicispasaje"
+    assert kaizen.precio == 2799.0 and kaizen.pvp_original == 5999.0
+    assert kaizen.talla is None and kaizen.km == 0 and kaizen.garantia_anos == 3
+    assert "#" not in kaizen.url and kaizen.url.endswith("bicicleta-mmr-kaizen-30-2025.html")
+
+
 if __name__ == "__main__":
     import requests as _req
 
@@ -4889,4 +4943,5 @@ if __name__ == "__main__":
         test_prestashop_bicimarket_colores_y_boton_no_disponible()
         test_bloqueo_raymon_durok_full_power()
         test_bloqueo_olympia_ex900_full_power()
+        test_t1_bicispasaje_scraper()
         print("Todas las pruebas pasaron (GREEN).")

@@ -116,6 +116,7 @@ from scrapers.sanferbike import SanferbikeScraper
 from scrapers.bicimarket import BicimarketScraper
 from scrapers.escapa import EscapaScraper
 from scrapers.fabregues import FabreguesScraper
+from scrapers.bicispasaje import BicispasajeScraper
 from scrapers.enriquecedor_web import enriquecer_bici, _extraer_range_extender
 
 # Mapa sitio -> clase scraper
@@ -129,6 +130,7 @@ SCRAPERS = {
     "Bicimarket": BicimarketScraper,
     "Escapa": EscapaScraper,
     "Fabregues": FabreguesScraper,
+    "Bicispasaje": BicispasajeScraper,
 }
 
 # ---------------------------------------------------------------------------

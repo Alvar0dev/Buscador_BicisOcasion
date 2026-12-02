@@ -111,6 +111,13 @@ SITIOS: List[SitioObjetivo] = [
         garantia_anos=3,
         es_tienda_nueva=True,
     ),
+    SitioObjetivo(
+        nombre="Bicispasaje",
+        base_url="https://www.bicispasaje.es",
+        seccion_emtb="https://www.bicispasaje.es/es/395-montana",
+        garantia_anos=3,
+        es_tienda_nueva=True,
+    ),
 ]
 
 _TOKENS_NO_NUEVA = (
