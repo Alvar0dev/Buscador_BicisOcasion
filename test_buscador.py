@@ -4994,6 +4994,143 @@ def test_t2_prestashop_accesorio_extender_powermore():
     assert b_out2.precio == 2799.0 and b_out2.pvp_original == 5999.0
 
 
+def test_s2_prestashop_accesorio_snapback_y_select():
+    """S2: Rechaza fallback PrestaShop que revierte Accesorio a Sin extender, soporta <select> y SRAM SX."""
+    from bs4 import BeautifulSoup
+    from evaluator import extender_estimado_info
+    from scrapers.enriquecedor_web import (
+        _sondear_variante_extender_ps,
+        _variante_ps_m_en_stock,
+        enriquecer_bici,
+    )
+
+    html_form = """
+    <form id="add-to-cart-or-refresh">
+      <input type="hidden" name="token" value="tokbp"/>
+      <input type="hidden" name="id_product" value="15685"/>
+      <div class="product-variants">
+        <div class="product-variants-item"><span class="control-label">Color</span><ul>
+          <li><input class="input-color" type="radio" name="group[2]" value="30" checked="checked"/><span>Rojo</span></li>
+        </ul></div>
+        <div class="product-variants-item"><span class="control-label">Accesorio</span>
+          <select name="group[361]">
+            <option value="3632" selected="selected">Sin extender Powermore</option>
+            <option value="3631">Con extender Powermore 250 Wh</option>
+          </select>
+        </div>
+        <div class="product-variants-item"><span class="control-label">Tamaño marco</span><ul>
+          <li><input class="input-radio" type="radio" name="group[362]" value="4326" checked="checked"/><span>M (De 1,70 a 1,82 m)</span></li>
+        </ul></div>
+      </div>
+    </form>
+    """
+    form = BeautifulSoup(html_form, "html.parser").select_one("#add-to-cart-or-refresh")
+
+    # Snap-back: PrestaShop ignora group[361]=3631 y devuelve Sin extender (3632) selected a 2.799 €
+    ajax_snapback = {
+        "product_prices": "<span class='current-price-value'>2.799,00 €</span>",
+        "product_details": "<div id='product-details' data-product='{\"price_amount\": 2799.0, \"quantity\": 2}'></div>",
+        "product_variants": (
+            "<div class='product-variants-item'>"
+            "<select name='group[361]'>"
+            "<option value='3632' selected='selected'>Sin extender Powermore</option>"
+            "<option value='3631'>Con extender Powermore 250 Wh</option>"
+            "</select>"
+            "<ul><li><input class='input-radio' type='radio' name='group[362]' value='4326' checked='checked'/><span>M</span></li></ul>"
+            "</div>"
+        ),
+        "product_add_to_cart": "<button class='btn add-to-cart'>Añadir al carrito</button>",
+    }
+    with patch("scrapers.enriquecedor_web._post_prestashop_refresh", return_value=ajax_snapback):
+        assert _sondear_variante_extender_ps("https://www.bicispasaje.es/es/15685.html", form, 400) is None
+
+    # Snap-back en radios (<input>) también se rechaza
+    ajax_snapback_radio = {
+        **ajax_snapback,
+        "product_variants": (
+            "<div class='product-variants-item'>"
+            "<ul>"
+            "<li><input type='radio' name='group[361]' value='3632' checked='checked'/><span>Sin extender</span></li>"
+            "<li><input type='radio' name='group[361]' value='3631'/><span>Con extender Powermore 250 Wh</span></li>"
+            "</ul>"
+            "<ul><li><input class='input-radio' type='radio' name='group[362]' value='4326' checked='checked'/><span>M</span></li></ul>"
+            "</div>"
+        ),
+    }
+    with patch("scrapers.enriquecedor_web._post_prestashop_refresh", return_value=ajax_snapback_radio):
+        assert _sondear_variante_extender_ps("https://www.bicispasaje.es/es/15685.html", form, 400) is None
+
+    # Variante M en <select> también soportada por _variante_ps_m_en_stock
+    ajax_select_m = {
+        "product_variants": "<select name='group[1]'><option value='20' selected='selected'>M</option></select>",
+        "product_add_to_cart": "<button class='btn add-to-cart'>Añadir</button>",
+    }
+    assert _variante_ps_m_en_stock(ajax_select_m, "20") is True
+
+    # Si Sin extender está agotado en M pero Con extender +250 Wh tiene stock en M, se rescata
+    html_solo_con_ext = """
+    <html><body>
+      <h1>Bicicleta MMR Kaizen 30 2025</h1>
+      <p>Motor Bosch Performance Line SX, batería 400 Wh, peso 19 kg, Trail 140 mm doble suspensión.</p>
+      <form id="add-to-cart-or-refresh">
+        <input type="hidden" name="token" value="tokbp"/>
+        <input type="hidden" name="id_product" value="15685"/>
+        <div class="product-variants">
+          <div class="product-variants-item"><span class="control-label">Color</span><ul>
+            <li><input class="input-color" type="radio" name="group[2]" value="30" checked="checked"/><span>Rojo</span></li>
+          </ul></div>
+          <div class="product-variants-item"><span class="control-label">Accesorio</span><ul>
+            <li><input class="input-radio" type="radio" name="group[361]" value="3632" checked="checked"/><span>Sin extender Powermore</span></li>
+            <li><input class="input-radio" type="radio" name="group[361]" value="3631"/><span>Con extender Powermore</span></li>
+          </ul></div>
+          <div class="product-variants-item"><span class="control-label">Tamaño marco</span><ul>
+            <li><input class="input-radio" type="radio" name="group[362]" value="4326" checked="checked"/><span>M (De 1,70 a 1,82 m)</span></li>
+          </ul></div>
+        </div>
+        <button class="add-to-cart" disabled>Agotado</button>
+      </form>
+    </body></html>
+    """
+    def _ajax_solo_con_ext(_u, payload):
+        if payload.get("group[361]") == "3631":
+            return {
+                "product_prices": "<span class='current-price-value'>3.266,59 €</span><span class='regular-price'>7.001,16 €</span>",
+                "product_details": "<div id='product-details' data-product='{\"price_amount\":3266.59,\"quantity\":3}'></div>",
+                "product_variants": (
+                    "<ul>"
+                    "<li><input type='radio' name='group[361]' value='3632'/><span>Sin extender</span></li>"
+                    "<li><input type='radio' name='group[361]' value='3631' checked='checked'/><span>Con extender</span></li>"
+                    "<li><input type='radio' name='group[362]' value='4326' checked='checked'/><span>M</span></li>"
+                    "</ul>"
+                ),
+                "product_add_to_cart": "<button class='btn add-to-cart'>Añadir al carrito</button>",
+            }
+        return {
+            "product_details": "<div id='product-details' data-product='{\"quantity\":0}'></div>",
+            "product_variants": "<ul><li><input type='radio' name='group[362]' value='4326' checked='checked'/><span>M</span></li></ul>",
+            "product_add_to_cart": "<button class='btn add-to-cart' disabled>Agotado</button>",
+        }
+
+    b_oos_base = bici_prueba(
+        sitio="Bicispasaje", bici_id="bp-15685-res", titulo="Bicicleta MMR Kaizen 30 2025",
+        precio=2799.0, pvp_original=5999.0, url="https://www.bicispasaje.es/es/15685-res.html",
+        talla=None, bateria_wh=None, peso_kg=None, km=0, garantia_anos=3,
+        suspension_trasera="si", componentes=None, modalidad=None, recorrido_mm=None,
+    )
+    mem_c3 = {}
+    with patch("scrapers.enriquecedor_web._buscar_en_cache", side_effect=lambda k: mem_c3.get(k)), \
+         patch("scrapers.enriquecedor_web._guardar_en_cache", side_effect=lambda k, v: mem_c3.__setitem__(k, v)), \
+         patch("scrapers.enriquecedor_web.obtener_html_requests_simple", return_value=html_solo_con_ext), \
+         patch("scrapers.enriquecedor_web._post_prestashop_refresh", side_effect=_ajax_solo_con_ext):
+        b_res = enriquecer_bici(b_oos_base, url_ficha=b_oos_base.url, usar_duckduckgo=False)
+    assert b_res.disponible is True and b_res.talla == "M"
+    assert b_res.range_extender_wh == 250 and b_res.bateria_wh == 650 and b_res.precio == 3266.59
+
+    # S3: SRAM SX no debe confundir Fazua con Bosch SX
+    b_sram_sx = bici_prueba(titulo="Focus VAM2 SL 8.7 SRAM SX", motor="Fazua Ride 60", bateria_wh=430)
+    assert extender_estimado_info(b_sram_sx) == (210, 450, "Fazua")
+
+
 def test_t3_ampliables_powermore_y_trail_ligeras():
     """S3: Extiende ampliables (Bosch SX +250 Wh / Fazua +210 Wh) a Trail ligeras <=150 mm y valida Beast/Sniper."""
     from evaluator import (
@@ -5130,5 +5267,6 @@ if __name__ == "__main__":
         test_bloqueo_olympia_ex900_full_power()
         test_t1_bicispasaje_scraper()
         test_t2_prestashop_accesorio_extender_powermore()
+        test_s2_prestashop_accesorio_snapback_y_select()
         test_t3_ampliables_powermore_y_trail_ligeras()
         print("Todas las pruebas pasaron (GREEN).")

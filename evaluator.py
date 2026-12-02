@@ -366,7 +366,7 @@ def es_modelo_trail_o_enduro(bici: Bicicleta) -> bool:
 def extender_estimado_info(bici: Bicicleta) -> Tuple[int, int, str]:
     """Devuelve (wh_extender, coste_aprox_eur, etiqueta) para motores ampliables ligeros."""
     txt_m = f"{getattr(bici, 'motor', '') or ''} {getattr(bici, 'titulo', '') or ''}".lower()
-    if "bosch" in txt_m or re.search(r"\bsx\b", txt_m) or "kaizen" in txt_m:
+    if ("bosch" in txt_m and bool(re.search(r"\bsx\b", txt_m))) or "kaizen" in txt_m:
         return 250, 470, "Bosch PowerMore"
     return 210, 450, "Fazua"
 

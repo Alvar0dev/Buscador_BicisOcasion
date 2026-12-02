@@ -448,6 +448,78 @@ def _post_prestashop_refresh(url_ajax: str, payload: dict) -> Optional[dict]:
         return None
 
 
+def _opcion_ps_valida_en_variantes(
+    vs_soup: BeautifulSoup,
+    val: str,
+    group_name: Optional[str] = None,
+    permitir_grupo_ausente: bool = False,
+) -> bool:
+    """Valida en product_variants que una opción (<input> o <select>) siga elegida y con stock."""
+    if group_name:
+        inputs = vs_soup.find_all("input", attrs={"name": group_name})
+        if inputs:
+            inp = next((i for i in inputs if str(i.get("value", "")) == str(val)), None)
+            if inp is None:
+                return False
+            cont = inp.find_parent("li") or inp.find_parent("option")
+            lbl_sub = cont.select_one("label") if cont is not None else None
+            span_sub = cont.select_one(".radio-label, span.radio-label") if cont is not None else None
+            if any(_tiene_marca_sin_stock(n) for n in (cont, inp, lbl_sub, span_sub)):
+                return False
+            if not inp.has_attr("checked") and any(i is not inp and i.has_attr("checked") for i in inputs):
+                return False
+            return True
+
+        select = vs_soup.find("select", attrs={"name": group_name})
+        if select is not None:
+            opt = next((o for o in select.find_all("option") if str(o.get("value", "")) == str(val)), None)
+            if opt is None or _tiene_marca_sin_stock(opt):
+                return False
+            seleccionadas = select.find_all("option", selected=True)
+            if seleccionadas and opt not in seleccionadas:
+                return False
+            return True
+
+        return permitir_grupo_ausente
+
+    inp = vs_soup.find("input", attrs={"value": val})
+    if inp is not None:
+        cont = inp.find_parent("li") or inp.find_parent("option")
+        lbl_sub = cont.select_one("label") if cont is not None else None
+        span_sub = cont.select_one(".radio-label, span.radio-label") if cont is not None else None
+        if any(_tiene_marca_sin_stock(n) for n in (cont, inp, lbl_sub, span_sub)):
+            return False
+        gname = inp.get("name")
+        if gname and not inp.has_attr("checked"):
+            if any(i is not inp and i.has_attr("checked") for i in vs_soup.find_all("input", attrs={"name": gname})):
+                return False
+        return True
+
+    opt = vs_soup.find("option", attrs={"value": val})
+    if opt is not None:
+        if _tiene_marca_sin_stock(opt):
+            return False
+        sel = opt.find_parent("select")
+        if sel is not None:
+            seleccionadas = sel.find_all("option", selected=True)
+            if seleccionadas and opt not in seleccionadas:
+                return False
+        return True
+
+    return False
+
+
+def _variante_ps_extender_confirmada(ajax_json: dict, ext_name: str, ext_val: str) -> bool:
+    """Evita falsos positivos si PrestaShop revierte Accesorio a Sin extender tras el refresh."""
+    vs_html = ajax_json.get("product_variants") or ""
+    if not vs_html:
+        return True
+    vs_soup = BeautifulSoup(vs_html, "html.parser")
+    return _opcion_ps_valida_en_variantes(
+        vs_soup, ext_val, group_name=ext_name, permitir_grupo_ausente=True
+    )
+
+
 def _variante_ps_m_en_stock(ajax_json: dict, m_val: str) -> bool:
     """Comprueba si la respuesta AJAX de PrestaShop deja Talla M realmente comprable."""
     vs_html = ajax_json.get("product_variants") or ""
@@ -457,21 +529,8 @@ def _variante_ps_m_en_stock(ajax_json: dict, m_val: str) -> bool:
 
     if vs_html:
         vs_soup = BeautifulSoup(vs_html, "html.parser")
-        inp_m = vs_soup.find("input", attrs={"value": m_val})
-        if inp_m is None:
+        if not _opcion_ps_valida_en_variantes(vs_soup, m_val):
             return False
-        cont = inp_m.find_parent("li") or inp_m.find_parent("option")
-        lbl_sub = cont.select_one("label") if cont is not None else None
-        span_sub = cont.select_one(".radio-label, span.radio-label") if cont is not None else None
-        if any(_tiene_marca_sin_stock(n) for n in (cont, inp_m, lbl_sub, span_sub)):
-            return False
-        grupo_name = inp_m.get("name")
-        if grupo_name and not inp_m.has_attr("checked"):
-            if any(
-                i is not inp_m and i.has_attr("checked")
-                for i in vs_soup.find_all("input", attrs={"name": grupo_name})
-            ):
-                return False
 
     if atc_html:
         atc_soup = BeautifulSoup(atc_html, "html.parser")
@@ -729,7 +788,11 @@ def _sondear_variante_extender_ps(
             if col is not None:
                 payload[col[0]] = col[1]
             data = _post_prestashop_refresh(url_ajax, payload)
-            if data is None or not _variante_ps_m_en_stock(data, m_val):
+            if (
+                data is None
+                or not _variante_ps_m_en_stock(data, m_val)
+                or not _variante_ps_extender_confirmada(data, ext_name, ext_val)
+            ):
                 continue
 
             pd_html = data.get("product_details") or ""
@@ -1036,16 +1099,20 @@ def _extraer_desde_ficha_sitio(
                     detalle["bateria_wh"] += extender
         elif (
             form_ps_snapshot is not None
-            and m_en_stock_ps is not False
-            and detalle.get("disponible") is not False
             and isinstance(detalle.get("bateria_wh"), int)
             and detalle["bateria_wh"] <= cfg.BATERIA_MIN_WH
+            and (detalle.get("disponible") is not False or m_en_stock_ps is False)
         ):
+            h1_ext = soup.select_one("h1")
+            titulo_ext = f"{h1_ext.get_text(' ', strip=True) if h1_ext else ''} {detalle.get('motor') or ''}".strip()
             ext_ps = _sondear_variante_extender_ps(
-                url_fetch, form_ps_snapshot, int(detalle["bateria_wh"])
+                url_fetch, form_ps_snapshot, int(detalle["bateria_wh"]), titulo=titulo_ext
             )
             if ext_ps:
                 detalle.update(ext_ps)
+                if m_en_stock_ps is False:
+                    detalle["disponible"] = True
+                    detalle["talla"] = "M"
 
     # --- Kilometraje ---
     if "km" not in detalle and not (es_tienda_nueva_ficha and km_ya_conocido):
