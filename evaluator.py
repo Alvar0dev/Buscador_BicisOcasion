@@ -329,6 +329,7 @@ _PATRONES_MODELO_TRAIL_ENDURO = (
     "am flow",
     "e-zesty",
     "ezesty",
+    "mmr kaizen",
     "haibike lyke",
     "heckler",
     "shuttle sl",
@@ -362,6 +363,14 @@ def es_modelo_trail_o_enduro(bici: Bicicleta) -> bool:
     return any(p in titulo for p in _PATRONES_MODELO_TRAIL_ENDURO)
 
 
+def extender_estimado_info(bici: Bicicleta) -> Tuple[int, int, str]:
+    """Devuelve (wh_extender, coste_aprox_eur, etiqueta) para motores ampliables ligeros."""
+    txt_m = f"{getattr(bici, 'motor', '') or ''} {getattr(bici, 'titulo', '') or ''}".lower()
+    if "bosch" in txt_m or re.search(r"\bsx\b", txt_m) or "kaizen" in txt_m:
+        return 250, 470, "Bosch PowerMore"
+    return 210, 450, "Fazua"
+
+
 def es_xc_ampliable_en_presupuesto(bici: Bicicleta, precio_tope: int) -> bool:
     """
     True para XC puras ligeras Fazua Ride 60 (420-430 Wh, <=130 mm, <19 kg)
@@ -385,6 +394,39 @@ def es_xc_ampliable_en_presupuesto(bici: Bicicleta, precio_tope: int) -> bool:
     if not ("fazua" in txt_m and (es_modelo_xc_fazua or tiene_xc_verificado)) and not es_modelo_xc_fazua:
         return False
     return bici.precio <= (precio_tope - 450)
+
+
+def es_light_ampliable_en_presupuesto(bici: Bicicleta, precio_tope: int) -> bool:
+    """
+    True para e-MTB ligeras XC (<=130 mm) o Trail ligeras (<=150 mm) con batería 400-499 Wh
+    (Bosch SX +250 Wh PowerMore o Fazua +210 Wh), peso base <19.5 kg y margen hasta precio_tope.
+    """
+    if es_xc_ampliable_en_presupuesto(bici, precio_tope):
+        return True
+    if not es_modalidad_mtb_doble_valida(bici) or _motivo_descarte_enduro(bici):
+        return False
+    if es_full_power_o_pesada(bici)[0]:
+        return False
+    if prioridad_modalidad(bici) < 2:
+        return False
+    if bici.recorrido_mm is not None and bici.recorrido_mm > 150:
+        return False
+    if bici.peso_kg is None or bici.peso_kg >= 19.5:
+        return False
+    if bici.bateria_wh is None or not (400 <= bici.bateria_wh < cfg.BATERIA_MIN_WH):
+        return False
+
+    txt_m = f"{bici.motor or ''} {bici.titulo or ''}".lower().replace("²", "2")
+    es_motor_ligero = (
+        "fazua" in txt_m
+        or ("bosch" in txt_m and bool(re.search(r"\bsx\b", txt_m)))
+        or any(k in txt_m for k in ("kaizen", "vam2", "vam 2", "jam2 sl", "jam 2 sl", "urta hybrid", "wilier urta"))
+    )
+    if not es_motor_ligero:
+        return False
+
+    _, margen_eur, _ = extender_estimado_info(bici)
+    return bici.precio <= (precio_tope - margen_eur)
 
 
 def es_unicornio_xc(bici: Bicicleta) -> bool:
@@ -439,9 +481,14 @@ def _pasa_requisitos_base_mecanicos(
         if es_modelo_trail_o_enduro(bici):
             return False, f"Modelo Trail/Enduro descartado (objetivo XC <= {cfg.RECORRIDO_MAX_XC_MM} mm): {bici.titulo}"
 
-    # S4: Batería > 500 Wh estricta
+    # S4: Batería > 500 Wh estricta (o ampliable en presupuesto cuando se autoriza en pre-filtro)
     if bici.bateria_wh is not None:
-        if permitir_fazua_extender and es_xc_ampliable_en_presupuesto(bici, precio_max):
+        es_ampliable = (
+            es_light_ampliable_en_presupuesto(bici, precio_max)
+            if permitir_trail_respaldo
+            else es_xc_ampliable_en_presupuesto(bici, precio_max)
+        )
+        if permitir_fazua_extender and es_ampliable:
             pass
         elif bateria_estricta_gt and bici.bateria_wh <= cfg.BATERIA_MIN_WH:
             return False, f"Batería <= 500 Wh: {bici.bateria_wh} Wh"
@@ -816,7 +863,7 @@ def pasa_prefiltro_black_friday(bici: Bicicleta) -> Tuple[bool, str]:
         bici,
         precio_max=cfg.PRECIO_MAX_BLACK_FRIDAY_EUR,
         bateria_estricta_gt=True,
-        permitir_fazua_extender=False,
+        permitir_fazua_extender=True,
         permitir_trail_respaldo=True,
     )
     if not apto_base:
@@ -899,7 +946,8 @@ def _puntuacion_black_friday(
         p_comp -= 0.3
         notas_extra.append("tramo tope 3.301-3.500 € (-0.3)")
     if bici.bateria_wh is not None and bici.bateria_wh < cfg.BATERIA_MIN_WH:
-        notas_extra.append(f"ext. +210 Wh opc. (~{bici.precio + 450:.0f} € total)")
+        ext_wh, ext_eur, ext_nom = extender_estimado_info(bici)
+        notas_extra.append(f"ext. +{ext_wh} Wh {ext_nom} opc. (~{bici.precio + ext_eur:.0f} € total)")
 
     nota_bf = round(max(0.0, min(10.0, p_dto + p_peso + p_estado + p_gar + p_comp)), 2)
     extra_txt = f" | Matices: {', '.join(notas_extra)}" if notas_extra else ""
@@ -996,7 +1044,12 @@ def pasa_prefiltro_respaldo_black_friday(bici: Bicicleta) -> Tuple[bool, str]:
         return False, motivo_enduro
     if bici.suspension_trasera is not None and str(bici.suspension_trasera).lower() in ("false", "no", "0"):
         return False, "No tiene suspensión trasera"
-    if bici.bateria_wh is not None and bici.bateria_wh <= cfg.BATERIA_MIN_WH:
+    precio_tope_resp = getattr(cfg, "PRECIO_RESPALDO_BLACK_FRIDAY_EUR", 4000)
+    if (
+        bici.bateria_wh is not None
+        and bici.bateria_wh <= cfg.BATERIA_MIN_WH
+        and not es_light_ampliable_en_presupuesto(bici, precio_tope_resp)
+    ):
         return False, f"Batería <= {cfg.BATERIA_MIN_WH} Wh: {bici.bateria_wh} Wh"
     if bici.peso_kg is not None and bici.peso_kg >= cfg.PESO_DESCARTE_KG:
         return False, f"Peso >= 21 kg: {bici.peso_kg} kg"
@@ -1005,7 +1058,6 @@ def pasa_prefiltro_respaldo_black_friday(bici: Bicicleta) -> Tuple[bool, str]:
         return False, motivo_fp
     if bici.precio < cfg.PRECIO_MIN_EUR:
         return False, f"Precio < {cfg.PRECIO_MIN_EUR} €"
-    precio_tope_resp = getattr(cfg, "PRECIO_RESPALDO_BLACK_FRIDAY_EUR", 4000)
     if bici.precio > precio_tope_resp:
         return False, f"Precio > {precio_tope_resp} €: {bici.precio} €"
     km_max_semi = getattr(cfg, "KM_MAX_SEMINUEVA_BLACK_FRIDAY", 1000)

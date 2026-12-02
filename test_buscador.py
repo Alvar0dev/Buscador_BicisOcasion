@@ -4994,6 +4994,77 @@ def test_t2_prestashop_accesorio_extender_powermore():
     assert b_out2.precio == 2799.0 and b_out2.pvp_original == 5999.0
 
 
+def test_t3_ampliables_powermore_y_trail_ligeras():
+    """S3: Extiende ampliables (Bosch SX +250 Wh / Fazua +210 Wh) a Trail ligeras <=150 mm y valida Beast/Sniper."""
+    from evaluator import (
+        es_light_ampliable_en_presupuesto,
+        es_modelo_trail_o_enduro,
+        es_xc_ampliable_en_presupuesto,
+        evaluar_chollo_sniper,
+        evaluar_oportunidad_black_friday,
+        pasa_filtros_estrictos,
+        pasa_prefiltro_black_friday,
+        pasa_prefiltro_respaldo_black_friday,
+    )
+    from notifier import formatear_mensaje_black_friday
+
+    b_kaizen_base = bici_prueba(
+        sitio="Bicispasaje", bici_id="bp-kaizen30", titulo="Bicicleta MMR Kaizen 30 2025",
+        precio=2799.0, pvp_original=5999.0, talla="M", km=0, garantia_anos=3,
+        bateria_wh=400, peso_kg=19.0, motor="Bosch Performance Line SX",
+        cuadro_material="Carbono", suspension_trasera="si", modalidad="Trail", recorrido_mm=140,
+    )
+    assert es_modelo_trail_o_enduro(b_kaizen_base) is True
+    assert es_xc_ampliable_en_presupuesto(b_kaizen_base, 3500) is False
+    assert es_light_ampliable_en_presupuesto(b_kaizen_base, 3500) is True
+    assert pasa_filtros_estrictos(b_kaizen_base)[0] is False  # Diario nuevas sigue XC estricto
+    assert pasa_prefiltro_black_friday(b_kaizen_base)[0] is True
+
+    b_kaizen_cara = bici_prueba(**{**b_kaizen_base.to_dict(), "precio": 3100.0})
+    assert es_light_ampliable_en_presupuesto(b_kaizen_cara, 3500) is False
+
+    b_jam_sl = bici_prueba(
+        sitio="Bicispasaje", bici_id="bp-jamsl", titulo="Bicicleta Focus Jam² SL 9.9 2023",
+        precio=3500.0, pvp_original=8999.0, talla="M", km=0, garantia_anos=3,
+        bateria_wh=430, peso_kg=18.8, motor="Fazua Ride 60",
+        cuadro_material="Carbono", suspension_trasera="si", modalidad="Trail", recorrido_mm=150,
+    )
+    assert es_light_ampliable_en_presupuesto(b_jam_sl, 4000) is True
+    assert pasa_prefiltro_respaldo_black_friday(b_jam_sl)[0] is True
+
+    # Rechazar Enduro >= 160 mm o Full Power o peso base >= 19.5 kg con extender
+    b_enduro = bici_prueba(**{**b_kaizen_base.to_dict(), "recorrido_mm": 165, "modalidad": "Enduro"})
+    assert es_light_ampliable_en_presupuesto(b_enduro, 3500) is False
+    b_pesada = bici_prueba(**{**b_kaizen_base.to_dict(), "peso_kg": 19.8})
+    assert es_light_ampliable_en_presupuesto(b_pesada, 3500) is False
+
+    # Tras resolver variante PowerMore en T2 -> entra en Beast y Sniper
+    b_kaizen_ext = bici_prueba(
+        **{
+            **b_kaizen_base.to_dict(),
+            "precio": 3266.59,
+            "pvp_original": 7001.16,
+            "bateria_wh": 650,
+            "range_extender_wh": 250,
+            "bateria_salud_pct": 100,
+            "bateria_ciclos": 0,
+        }
+    )
+    ok_bf, nota_bf, dto_bf, _, _ = evaluar_oportunidad_black_friday(b_kaizen_ext)
+    assert ok_bf is True and dto_bf > 50.0 and nota_bf >= 7.5
+    ok_sn, _ = evaluar_chollo_sniper(b_kaizen_ext, nota=8.5)
+    assert ok_sn is True
+    from gemini_classifier import _es_excepcion_ligera
+    assert _es_excepcion_ligera(b_kaizen_ext) is True
+
+    # Copia dinámica Bosch PowerMore (+250 Wh) vs Fazua (+210 Wh) en formateo BF
+    msg_bosch = formatear_mensaje_black_friday(b_kaizen_base, 8.0, 53.3, "NUEVA (0 km)", "DTO")
+    assert "+250 Wh" in msg_bosch and "PowerMore" in msg_bosch
+    b_vam = bici_prueba(**{**b_jam_sl.to_dict(), "titulo": "Focus VAM2 SL 8.7", "modalidad": "XC / Downcountry", "recorrido_mm": 130, "precio": 2199.0})
+    msg_fazua = formatear_mensaje_black_friday(b_vam, 8.5, 62.0, "NUEVA (0 km)", "DTO")
+    assert "+210 Wh" in msg_fazua
+
+
 if __name__ == "__main__":
     import requests as _req
 
@@ -5059,4 +5130,5 @@ if __name__ == "__main__":
         test_bloqueo_olympia_ex900_full_power()
         test_t1_bicispasaje_scraper()
         test_t2_prestashop_accesorio_extender_powermore()
+        test_t3_ampliables_powermore_y_trail_ligeras()
         print("Todas las pruebas pasaron (GREEN).")

@@ -365,8 +365,11 @@ def formatear_mensaje_black_friday(
 
     nota_extender = ""
     if bici.bateria_wh is not None and bici.bateria_wh < cfg.BATERIA_MIN_WH:
+        from evaluator import extender_estimado_info
+
+        ext_wh, ext_eur, ext_nom = extender_estimado_info(bici)
         nota_extender = (
-            f"💡 _Extender +210 Wh (~450 €):_ *~{bici.bateria_wh + 210} Wh* totales dentro de tope (~{bici.precio + 450:.0f} €)\n"
+            f"💡 _Extender +{ext_wh} Wh {ext_nom} (~{ext_eur} €):_ *~{bici.bateria_wh + ext_wh} Wh* totales dentro de tope (~{bici.precio + ext_eur:.0f} €)\n"
         )
 
     tag_bh = _etiqueta_prioridad_bh(bici, None)
@@ -544,7 +547,7 @@ def formatear_heartbeat_black_friday(resumen: dict) -> str:
         f"🏪 Bicis analizadas en catálogo: *{total_proc}*\n"
         f"🎯 Filtros activos: *XC <= {getattr(cfg, 'RECORRIDO_MAX_XC_MM', 130)} mm*, "
         f"nuevas/expo (`<= {km_max} km`), Talla `{cfg.TALLA_OBJETIVO}`, "
-        f"`< {peso_max:.1f} kg`, `>= {bat_min} Wh` (o Fazua 420+ Wh c/ margen ext.), `<= {precio_max} €`, `>= -{dto_min:.0f}% PVP`\n\n"
+        f"`< {peso_max:.1f} kg`, `>= {bat_min} Wh` (o 400+ Wh SX/Fazua c/ opc. ext.), `<= {precio_max} €`, `>= -{dto_min:.0f}% PVP`\n\n"
         f"{res_linea}\n\n"
         f"{estado}"
     )

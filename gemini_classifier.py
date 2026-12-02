@@ -1080,7 +1080,7 @@ def _es_excepcion_ligera(bici: Bicicleta) -> bool:
             r"\bamflow\s+pl\b|\blevo\s+sl\b|\bkenevo\s+sl\b|\bfuel[\s\-]*exe\b|"
             r"\bscott\s+lumen\b|\bbmc\s+fourstroke\b|\bwilier\s+urta\b|\burta\s+hybrid\b|"
             r"\bams\s+hybrid\b|\be-?zesty\b|\bvam\s*2(?:\s*sl)?\b|\bjam\s*2\s*sl\b|"
-            r"\bmacina\s+scarp\b",
+            r"\bmacina\s+scarp\b|\bmmr\s+kaizen\b",
             txt,
         )
     )
