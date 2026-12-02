@@ -4788,6 +4788,44 @@ def test_bloqueo_raymon_durok_full_power():
     assert b_cat.recorrido_mm == 150
 
 
+def test_bloqueo_olympia_ex900_full_power():
+    """Bloquea Olympia EX900 (900 Wh, 24.5 kg) antes de Gemini y completa su catálogo."""
+    from evaluator import (
+        es_full_power_o_pesada,
+        pasa_filtros_estrictos,
+        pasa_prefiltro_black_friday,
+        pasa_prefiltro_respaldo_black_friday,
+    )
+    from gemini_classifier import completar_con_catalogo
+
+    for titulo in ("Olympia EX900 Trail", "Olympia Ex 900 Sport"):
+        b_ex = bici_prueba(
+            sitio="Bike Ocasión",
+            bici_id=f"bo-{titulo[:10]}",
+            titulo=titulo,
+            precio=2543.0,
+            pvp_original=None,
+            km=200,
+            peso_kg=None,
+            bateria_wh=900,
+            motor="Olympia",
+            modalidad=None,
+            recorrido_mm=None,
+            suspension_trasera="si",
+        )
+        assert es_full_power_o_pesada(b_ex)[0] is True, f"Debió bloquear {titulo} como Full Power"
+        ok_diario, motivo_diario = pasa_filtros_estrictos(b_ex, permitir_trail_respaldo=True)
+        assert ok_diario is False and "Full Power" in motivo_diario, f"Debió descartar {titulo} en Diario: {motivo_diario}"
+        assert pasa_prefiltro_black_friday(b_ex)[0] is False
+        assert pasa_prefiltro_respaldo_black_friday(b_ex)[0] is False
+
+        b_cat = completar_con_catalogo(b_ex, aplicar_heuristica_peso=False)
+        assert b_cat.peso_kg is not None and b_cat.peso_kg >= 21.0
+        assert b_cat.bateria_wh == 900
+        assert b_cat.modalidad == "Trail"
+        assert b_cat.recorrido_mm == 150
+
+
 if __name__ == "__main__":
     import requests as _req
 
@@ -4850,4 +4888,5 @@ if __name__ == "__main__":
         test_auditoria_27nov_modelos_2027_full_power_y_focus_sam()
         test_prestashop_bicimarket_colores_y_boton_no_disponible()
         test_bloqueo_raymon_durok_full_power()
+        test_bloqueo_olympia_ex900_full_power()
         print("Todas las pruebas pasaron (GREEN).")

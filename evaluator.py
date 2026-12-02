@@ -128,6 +128,8 @@ _PATRONES_MODELO_FULL_POWER_PESADA = (
     "ilynx+ trail 7.",
     "ilynx+ trail 8.",
     "olympia hekton",
+    "olympia ex900",
+    "olympia ex 900",
     "megamo reason al",
     "megamo reason air",
     "megamo ryal",

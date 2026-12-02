@@ -95,6 +95,16 @@ CATALOGO_EMTB = [
         "recorrido_mm": 160,
     },
     {
+        "patrones": ["olympia ex900", "olympia ex 900"],
+        "peso_kg": 24.5,
+        "bateria_wh_default": 900,
+        "motor": "Olympia / Ananda",
+        "cuadro_material": "Aluminio",
+        "suspension_trasera": "si",
+        "modalidad": "Trail",
+        "recorrido_mm": 150,
+    },
+    {
         "patrones": ["megamo reason al"],
         "peso_kg": 22.0,
         "bateria_wh_default": 850,
