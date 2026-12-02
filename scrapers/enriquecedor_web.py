@@ -34,10 +34,11 @@ except ImportError:
     SCRAPLING_AVAILABLE = False
 
 try:
-    from scraper_base import crear_proxy_rotator, obtener_html_requests_simple
+    from scraper_base import crear_proxy_rotator, obtener_html_requests_simple, parsear_precio_euro
 except Exception:
     crear_proxy_rotator = lambda: None
     obtener_html_requests_simple = lambda url, timeout=15: None
+    parsear_precio_euro = lambda texto: None
 
 FICHA_TIENDA_TTL_SEG = 6 * 3600
 FICHA_TIENDA_TTL_CAZA_SEG = getattr(cfg, "FICHA_TIENDA_TTL_CAZA_SEG", 45 * 60)
@@ -386,14 +387,41 @@ def _debe_comprobar_boton_carrito(soup: Optional[BeautifulSoup]) -> bool:
     return True
 
 
+def _parsear_json_dict(resp: Any) -> Optional[dict]:
+    """Extrae un dict JSON válido desde una respuesta HTTP (o None si viene vacía/HTML)."""
+    if resp is None:
+        return None
+    try:
+        data = resp.json()
+        if isinstance(data, dict):
+            return data
+    except Exception:
+        pass
+    try:
+        body = getattr(resp, "body", b"")
+        raw = getattr(resp, "text", None) or (body.decode("utf-8", errors="ignore") if isinstance(body, (bytes, bytearray)) else "")
+        if not raw:
+            return None
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
 def _post_prestashop_refresh(url_ajax: str, payload: dict) -> Optional[dict]:
     """Consulta el endpoint AJAX estándar de PrestaShop para una combinación color x talla."""
+    ua = (
+        cfg.USER_AGENTS[0]
+        if getattr(cfg, "USER_AGENTS", None)
+        else "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    )
     headers = {
         "X-Requested-With": "XMLHttpRequest",
         "Accept": "application/json, text/javascript, */*; q=0.01",
+        "User-Agent": ua,
     }
-    resp = None
-    if SCRAPLING_AVAILABLE:
+    preferir_requests = "bicispasaje.es" in url_ajax.lower() or "escapa.com" in url_ajax.lower()
+    if SCRAPLING_AVAILABLE and not preferir_requests:
         try:
             kwargs_post: Dict[str, Any] = {
                 "data": payload,
@@ -405,27 +433,19 @@ def _post_prestashop_refresh(url_ajax: str, payload: dict) -> Optional[dict]:
             if rotator is not None:
                 kwargs_post["proxy_rotator"] = rotator
             resp = Fetcher.post(url_ajax, **kwargs_post)
-            if getattr(resp, "status", 200) != 200:
-                resp = None
+            if getattr(resp, "status", 200) == 200:
+                data = _parsear_json_dict(resp)
+                if data is not None:
+                    return data
         except Exception:
-            resp = None
-    if resp is None:
-        try:
-            resp = requests.post(url_ajax, data=payload, headers=headers, timeout=15)
-            if getattr(resp, "status_code", 200) != 200:
-                return None
-        except Exception:
-            return None
+            pass
     try:
-        data = resp.json()
-        return data if isinstance(data, dict) else None
-    except Exception:
-        try:
-            raw = getattr(resp, "text", None) or getattr(resp, "body", b"").decode("utf-8", errors="ignore")
-            data = json.loads(raw)
-            return data if isinstance(data, dict) else None
-        except Exception:
+        resp_req = requests.post(url_ajax, data=payload, headers=headers, timeout=15)
+        if getattr(resp_req, "status_code", 200) != 200:
             return None
+        return _parsear_json_dict(resp_req)
+    except Exception:
+        return None
 
 
 def _variante_ps_m_en_stock(ajax_json: dict, m_val: str) -> bool:
@@ -485,6 +505,75 @@ def _tiene_marca_disponibilidad_negativa_dom(scope: BeautifulSoup) -> bool:
     return False
 
 
+def _campo_variante_ps(el: Any, inp: Any) -> Tuple[str, str, bool]:
+    """Obtiene (name, value, checked) desde radio <input> o <option> dentro de <select>."""
+    if inp is not None:
+        return str(inp.get("name") or ""), str(inp.get("value") or ""), inp.has_attr("checked")
+    if getattr(el, "name", None) == "option":
+        sel = el.find_parent("select")
+        name = str(sel.get("name") or "") if sel is not None else ""
+        return name, str(el.get("value") or ""), el.has_attr("selected")
+    return "", "", False
+
+
+def _analizar_grupos_ps(grupos: List[Any]) -> Dict[str, Any]:
+    """Clasifica grupos PrestaShop en colores, talla M, defaults extra y opciones extender."""
+    colores: List[Tuple[str, str, bool]] = []
+    m_info: Optional[Tuple[Any, Any, Any, Any, str, str, bool]] = None
+    tiene_data_qty = False
+    extra_defaults: Dict[str, str] = {}
+    extender_con: List[Tuple[str, str, str]] = []
+
+    for grupo in grupos:
+        lbl = grupo.select_one(".control-label, p, span.control-label")
+        lbl_txt = lbl.get_text(" ", strip=True).lower() if lbl else ""
+        elementos = grupo.select("ul li") or grupo.select("option")
+        if not elementos:
+            continue
+
+        es_color = any(k in lbl_txt for k in ("color", "acabado")) or bool(grupo.select_one("input.input-color"))
+        if es_color:
+            for el in elementos:
+                inp, _, _, _ = _nodos_variante_prestashop(el)
+                name, val, chk = _campo_variante_ps(el, inp)
+                if name and val:
+                    colores.append((name, val, chk))
+            continue
+
+        es_talla = bool(re.search(r"\b(?:talla|size|tallas)\b", lbl_txt)) or any(
+            cfg.normalizar_codigo_talla(_nodos_variante_prestashop(el)[3]) for el in elementos
+        )
+        if es_talla:
+            for el in elementos:
+                inp, lbl_sub, span_sub, txt = _nodos_variante_prestashop(el)
+                if inp is not None and any(k.startswith("data-qty-") for k in inp.attrs):
+                    tiene_data_qty = True
+                name, val, chk = _campo_variante_ps(el, inp)
+                if m_info is None and cfg.normalizar_codigo_talla(txt) == "M" and name and val:
+                    m_info = (el, inp, lbl_sub, span_sub, name, val, chk)
+            continue
+
+        for el in elementos:
+            inp, _, _, txt = _nodos_variante_prestashop(el)
+            name, val, chk = _campo_variante_ps(el, inp)
+            if not name or not val:
+                continue
+            if chk and name not in extra_defaults:
+                extra_defaults[name] = val
+            txt_low = txt.lower()
+            es_sin = any(neg in txt_low for neg in ("sin extender", "sin extensor", "sin batería", "sin bateria", "no incluye"))
+            if not es_sin and any(pos in txt_low for pos in ("extender", "extensor", "powermore", "batería externa", "bateria externa")):
+                extender_con.append((name, val, txt))
+
+    return {
+        "colores": colores,
+        "m_info": m_info,
+        "tiene_data_qty": tiene_data_qty,
+        "extra_defaults": extra_defaults,
+        "extender_con": extender_con,
+    }
+
+
 def _verificar_stock_prestashop_m_por_colores(url_fetch: str, soup: BeautifulSoup) -> Optional[bool]:
     """Verifica si existe stock real en Talla M combinando colores disponibles en PrestaShop."""
     if soup is None or "buhobike.com" in url_fetch.lower():
@@ -499,46 +588,14 @@ def _verificar_stock_prestashop_m_por_colores(url_fetch: str, soup: BeautifulSou
     if not token or not id_product:
         return None
 
-    colores: List[Tuple[str, str, bool]] = []
-    m_info: Optional[Tuple[Any, Any, Any, Any]] = None
-    tiene_data_qty = False
-
     grupos = _grupos_variantes_prestashop(form) or _grupos_variantes_prestashop(soup)
-    for grupo in grupos:
-        lbl = grupo.select_one(".control-label, p, span.control-label")
-        lbl_txt = lbl.get_text(" ", strip=True).lower() if lbl else ""
-        elementos = grupo.select("ul li") or grupo.select("option")
-        if not elementos:
-            continue
-
-        es_color = any(k in lbl_txt for k in ("color", "acabado")) or bool(grupo.select_one("input.input-color"))
-        if es_color:
-            for el in elementos:
-                inp, _, _, _ = _nodos_variante_prestashop(el)
-                if inp is not None and inp.get("name") and inp.get("value"):
-                    colores.append((str(inp.get("name")), str(inp.get("value")), inp.has_attr("checked")))
-            continue
-
-        es_talla = bool(re.search(r"\b(?:talla|size|tallas)\b", lbl_txt)) or any(
-            cfg.normalizar_codigo_talla(_nodos_variante_prestashop(el)[3]) for el in elementos
-        )
-        if not es_talla:
-            continue
-
-        for el in elementos:
-            inp, lbl_sub, span_sub, txt = _nodos_variante_prestashop(el)
-            if inp is not None and any(k.startswith("data-qty-") for k in inp.attrs):
-                tiene_data_qty = True
-            if m_info is None and cfg.normalizar_codigo_talla(txt) == "M" and inp is not None and inp.get("name") and inp.get("value"):
-                m_info = (el, inp, lbl_sub, span_sub)
-
-    if tiene_data_qty or not colores or m_info is None:
+    parsed = _analizar_grupos_ps(grupos)
+    colores = parsed["colores"]
+    m_info = parsed["m_info"]
+    if parsed["tiene_data_qty"] or not colores or m_info is None:
         return None
 
-    m_el, m_inp, m_lbl, m_span = m_info
-    m_name = str(m_inp.get("name"))
-    m_val = str(m_inp.get("value"))
-    m_checked = m_inp.has_attr("checked")
+    m_el, m_inp, m_lbl, m_span, m_name, m_val, m_checked = m_info
     m_deshab_inicial = any(_tiene_marca_sin_stock(n) for n in (m_el, m_inp, m_lbl, m_span))
     scope_disp = soup.select_one("#main .product-container, .product-container, main") or form
 
@@ -564,6 +621,7 @@ def _verificar_stock_prestashop_m_por_colores(url_fetch: str, soup: BeautifulSou
     fallos_red = 0
     for c_name, c_val in candidatos[:6]:
         payload = {
+            **parsed["extra_defaults"],
             "token": token,
             "id_product": id_product,
             "id_customization": "0",
@@ -582,6 +640,121 @@ def _verificar_stock_prestashop_m_por_colores(url_fetch: str, soup: BeautifulSou
                 break
 
     return False if respuestas_ok > 0 else None
+
+
+def _extraer_precios_ajax_ps(data: dict) -> Tuple[Optional[float], Optional[float]]:
+    """Extrae (precio_actual, pvp_original) desde product_prices / data-product AJAX."""
+    precio: Optional[float] = None
+    pvp: Optional[float] = None
+    pp_html = data.get("product_prices") or ""
+    if pp_html:
+        pp_soup = BeautifulSoup(pp_html, "html.parser")
+        p_el = pp_soup.select_one(".current-price-value, .product-price, [itemprop='price'], .price")
+        if p_el is not None:
+            p_raw = p_el.get("content")
+            if p_raw:
+                try:
+                    precio = float(str(p_raw).replace(",", "."))
+                except ValueError:
+                    precio = None
+            if not precio:
+                precio = parsear_precio_euro(p_el.get_text(" ", strip=True))
+        old_el = pp_soup.select_one(".regular-price, del, .old-price, .price-before-discount")
+        if old_el is not None:
+            pvp = parsear_precio_euro(old_el.get_text(" ", strip=True))
+
+    pd_html = data.get("product_details") or ""
+    if pd_html:
+        det_el = BeautifulSoup(pd_html, "html.parser").select_one("#product-details")
+        raw_dp = det_el.get("data-product") if det_el is not None else None
+        if raw_dp:
+            try:
+                dp = json.loads(raw_dp)
+                if not precio and dp.get("price_amount"):
+                    precio = float(dp["price_amount"])
+                if not pvp and dp.get("regular_price_amount"):
+                    pvp = float(dp["regular_price_amount"])
+            except Exception:
+                pass
+
+    if pvp is not None and precio is not None and pvp <= precio:
+        pvp = None
+    return precio, pvp
+
+
+def _sondear_variante_extender_ps(
+    url_fetch: str,
+    form: Any,
+    bateria_base: int,
+    titulo: str = "",
+) -> Optional[dict]:
+    """Si PrestaShop ofrece variante Con extender y hay stock en M, devuelve su precio y Wh reales."""
+    if form is None or bateria_base > cfg.BATERIA_MIN_WH:
+        return None
+    tok_el = form.select_one("input[name='token']")
+    pid_el = form.select_one("input[name='id_product']")
+    token = str(tok_el.get("value", "")) if tok_el is not None else ""
+    id_product = str(pid_el.get("value", "")) if pid_el is not None else ""
+    if not token or not id_product:
+        return None
+
+    parsed = _analizar_grupos_ps(_grupos_variantes_prestashop(form))
+    extender_con = parsed["extender_con"]
+    m_info = parsed["m_info"]
+    if not extender_con or m_info is None or parsed["tiene_data_qty"]:
+        return None
+
+    _, _, _, _, m_name, m_val, _ = m_info
+    colores_ord = [c for c in parsed["colores"] if c[2]] + [c for c in parsed["colores"] if not c[2]]
+    combos_color: List[Optional[Tuple[str, str]]] = [(c[0], c[1]) for c in colores_ord[:4]] or [None]
+
+    sep = "&" if "?" in url_fetch else "?"
+    url_ajax = f"{url_fetch.split('#')[0]}{sep}controller=product&ajax=1&action=refresh"
+
+    for ext_name, ext_val, ext_txt in extender_con[:2]:
+        m_wh = re.search(r"(\d{3})\s*wh\b", ext_txt, re.IGNORECASE)
+        ext_wh = int(m_wh.group(1)) if (m_wh and 140 <= int(m_wh.group(1)) <= 380) else _extraer_range_extender(f"con {ext_txt} {titulo}")
+        if not ext_wh:
+            continue
+        for col in combos_color:
+            payload = {
+                **parsed["extra_defaults"],
+                "token": token,
+                "id_product": id_product,
+                "id_customization": "0",
+                m_name: m_val,
+                ext_name: ext_val,
+                "qty": "1",
+            }
+            if col is not None:
+                payload[col[0]] = col[1]
+            data = _post_prestashop_refresh(url_ajax, payload)
+            if data is None or not _variante_ps_m_en_stock(data, m_val):
+                continue
+
+            pd_html = data.get("product_details") or ""
+            if pd_html:
+                det_el = BeautifulSoup(pd_html, "html.parser").select_one("#product-details")
+                raw_dp = det_el.get("data-product") if det_el is not None else None
+                if raw_dp:
+                    try:
+                        dp = json.loads(raw_dp)
+                        if dp.get("quantity") is not None and int(dp["quantity"]) <= 0 and int(dp.get("allow_oosp") or 0) == 0:
+                            continue
+                    except Exception:
+                        pass
+
+            precio_ext, pvp_ext = _extraer_precios_ajax_ps(data)
+            if precio_ext and precio_ext > 0:
+                out = {
+                    "range_extender_wh": int(ext_wh),
+                    "bateria_wh": int(bateria_base) + int(ext_wh),
+                    "precio_variante_extender": float(precio_ext),
+                }
+                if pvp_ext:
+                    out["pvp_variante_extender"] = float(pvp_ext)
+                return out
+    return None
 
 
 def _extraer_tallas_prestashop(
@@ -670,7 +843,7 @@ def _extraer_desde_ficha_sitio(
     )
     url_fetch = url.split("#")[0] if "#" in url else url
     cache_key = url_fetch if es_tienda_nueva_ficha else url
-    usar_requests_directo = "escapa.com" in url_fetch.lower()
+    usar_requests_directo = "escapa.com" in url_fetch.lower() or "bicispasaje.es" in url_fetch.lower()
     if not SCRAPLING_AVAILABLE and not usar_requests_directo:
         return detalle
 
@@ -727,7 +900,13 @@ def _extraer_desde_ficha_sitio(
 
     soup = BeautifulSoup(html, "html.parser")
 
-    # 0. Stock real por talla antes de descomponer scripts (BCData vive en <script>)
+    # 0. Stock real por talla antes de descomponer scripts/variantes (BCData vive en <script>)
+    form_ps_raw = soup.select_one("#add-to-cart-or-refresh") if es_tienda_nueva_ficha else None
+    form_ps_snapshot = (
+        BeautifulSoup(str(form_ps_raw), "html.parser").select_one("#add-to-cart-or-refresh")
+        if form_ps_raw is not None
+        else None
+    )
     m_en_stock_ps = _verificar_stock_prestashop_m_por_colores(url_fetch, soup) if es_tienda_nueva_ficha else None
     excluir_tallas = {"M"} if m_en_stock_ps is False else None
     talla_var, stock_var_ok = _extraer_tallas_disponibles_ficha(soup, excluir_tallas=excluir_tallas)
@@ -803,7 +982,15 @@ def _extraer_desde_ficha_sitio(
         soup.select_one("#main .product-container, .product-container, #product-details, main, article")
         or soup
     )
-    texto_completo = contenedor_ficha.get_text(" ", strip=True)
+    # Excluir etiquetas de variantes (.product-variants) solo del texto libre para no
+    # confundir opciones 'Con/Sin extender' sin destruir _debe_comprobar_boton_carrito(soup).
+    if contenedor_ficha.select(".product-variants"):
+        contenedor_sin_var = BeautifulSoup(str(contenedor_ficha), "html.parser")
+        for pv in contenedor_sin_var.select(".product-variants"):
+            pv.decompose()
+        texto_completo = contenedor_sin_var.get_text(" ", strip=True)
+    else:
+        texto_completo = contenedor_ficha.get_text(" ", strip=True)
 
     # --- Año ---
     if "ano" not in detalle:
@@ -847,6 +1034,18 @@ def _extraer_desde_ficha_sitio(
             if "bateria_wh" in detalle and detalle["bateria_wh"] is not None:
                 if detalle["bateria_wh"] <= 600:
                     detalle["bateria_wh"] += extender
+        elif (
+            form_ps_snapshot is not None
+            and m_en_stock_ps is not False
+            and detalle.get("disponible") is not False
+            and isinstance(detalle.get("bateria_wh"), int)
+            and detalle["bateria_wh"] <= cfg.BATERIA_MIN_WH
+        ):
+            ext_ps = _sondear_variante_extender_ps(
+                url_fetch, form_ps_snapshot, int(detalle["bateria_wh"])
+            )
+            if ext_ps:
+                detalle.update(ext_ps)
 
     # --- Kilometraje ---
     if "km" not in detalle and not (es_tienda_nueva_ficha and km_ya_conocido):
@@ -1084,7 +1283,8 @@ def _extraer_bateria(texto: str) -> Optional[int]:
         "range extender compatible", "compatible con extender", "extender compatible",
         "extender opcional", "opción de extender", "opcion de extender",
         "compatible con batería externa", "compatible con bateria externa",
-        "se vende por separado", "se adquiere por separado", "no incluido", "no incluida"
+        "se vende por separado", "se adquiere por separado", "no incluido", "no incluida",
+        "sin extender", "sin extensor", "sin batería adicional", "sin bateria adicional",
     )
     for match in re.finditer(r"(\d+)\s*wh\b", texto_norm, re.IGNORECASE):
         ini = max(0, match.start() - 50)
@@ -1921,9 +2121,16 @@ def _aplicar_detalle(bici: Bicicleta, detalle: dict) -> Bicicleta:
                 bici.bateria_wh = detalle["bateria_wh"]
             elif bici.bateria_wh <= 600:
                 bici.bateria_wh += extender
+        if detalle.get("precio_variante_extender"):
+            bici.precio = float(detalle["precio_variante_extender"])
+            if detalle.get("pvp_variante_extender"):
+                bici.pvp_original = float(detalle["pvp_variante_extender"])
 
     for campo, valor in detalle.items():
-        if campo in ("range_extender_wh", "bateria_wh", "disponible", "km_vision_checked", "cache_ts", "cache_precio"):
+        if campo in (
+            "range_extender_wh", "bateria_wh", "disponible", "km_vision_checked",
+            "cache_ts", "cache_precio", "precio_variante_extender", "pvp_variante_extender",
+        ):
             continue
         if valor is not None and getattr(bici, campo, None) is None:
             setattr(bici, campo, valor)

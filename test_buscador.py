@@ -4880,6 +4880,120 @@ def test_t1_bicispasaje_scraper():
     assert "#" not in kaizen.url and kaizen.url.endswith("bicicleta-mmr-kaizen-30-2025.html")
 
 
+def test_t2_prestashop_accesorio_extender_powermore():
+    """S2: Resuelve 3er grupo Accesorio (PowerMore +250 Wh), precio/PVP real y fallback POST requests."""
+    from scrapers.enriquecedor_web import (
+        _extraer_bateria,
+        _post_prestashop_refresh,
+        enriquecer_bici,
+    )
+
+    assert _extraer_bateria("Sin extender Powermore 250 Wh. Batería Bosch 400 Wh") == 400
+
+    # Fallback _post_prestashop_refresh cuando Fetcher.post devuelve status=200 cuerpo vacío
+    with patch("scrapers.enriquecedor_web.SCRAPLING_AVAILABLE", True), \
+         patch("scrapers.enriquecedor_web.Fetcher.post", return_value=MagicMock(status=200, text="", body=b"", json=MagicMock(side_effect=ValueError("empty")))), \
+         patch("scrapers.enriquecedor_web.requests.post", return_value=MagicMock(status_code=200, json=lambda: {"ok": True}, text='{"ok": true}')) as m_rpost:
+        assert _post_prestashop_refresh("https://www.bicimarket.com/es/x.html?ajax=1", {"a": "1"}) == {"ok": True}
+        assert m_rpost.call_count == 1
+
+    html_kaizen = """
+    <html><body><main>
+      <h1>Bicicleta MMR Kaizen 30 2025 Peso 19 kg</h1>
+      <form id="add-to-cart-or-refresh" action="https://www.bicispasaje.es/es/carro">
+        <input type="hidden" name="token" value="tokbp"/>
+        <input type="hidden" name="id_product" value="15685"/>
+        <div class="product-variants">
+          <div class="product-variants-item"><span class="control-label">Color</span><ul>
+            <li><input class="input-color" type="radio" name="group[2]" value="626"/><span>Dorado</span></li>
+            <li><input class="input-color" type="radio" name="group[2]" value="30" checked="checked"/><span>Rojo</span></li>
+          </ul></div>
+          <div class="product-variants-item"><span class="control-label">Accesorio</span><ul>
+            <li><input class="input-radio" type="radio" name="group[361]" value="3631"/><span>Con extender Powermore 250 Wh extra</span></li>
+            <li><input class="input-radio" type="radio" name="group[361]" value="3632" checked="checked"/><span>Sin extender Powermore</span></li>
+          </ul></div>
+          <div class="product-variants-item"><span class="control-label">Tamaño marco</span><ul>
+            <li><input class="input-radio" type="radio" name="group[362]" value="4326" checked="checked"/><span>M (De 1,70 a 1,82 m)</span></li>
+            <li><input class="input-radio" type="radio" name="group[362]" value="4327"/><span>L</span></li>
+          </ul></div>
+        </div>
+        <button class="btn btn-primary add-to-cart" type="submit">Añadir al carrito</button>
+        <span id="product-availability">Últimas unidades en stock</span>
+      </form>
+      <div class="product-description">
+        Motor Bosch Performance Line SX. Batería de 400 Wh con extender Powermore opcional (400+250= 650 Wh).
+        Horquilla Fox Performance 34 140 mm. Cuadro Kaizen Carbon.
+      </div>
+    </main></body></html>
+    """
+
+    def _ajax_ext_ok(_url, payload):
+        if payload.get("group[2]") == "30" and payload.get("group[361]") == "3631" and payload.get("group[362]") == "4326":
+            return {
+                "product_prices": "<span class='regular-price'>7.001,16 €</span><span class='current-price-value'>3.266,59 €</span>",
+                "product_details": "<div id='product-details' data-product='{\"price_amount\": 3266.59, \"quantity\": 3}'></div>",
+                "product_variants": (
+                    "<div class='product-variants-item'><ul>"
+                    "<li><input class='input-radio' type='radio' name='group[362]' value='4326' checked='checked'/><span>M</span></li>"
+                    "</ul></div>"
+                ),
+                "product_add_to_cart": "<button class='btn btn-primary add-to-cart'>Añadir al carrito</button><span id='product-availability'>Últimas unidades en stock</span>",
+            }
+        return {
+            "product_variants": "<div class='product-variants-item'><ul><li class='disabled'><input class='input-radio disabled' type='radio' name='group[362]' value='4326' checked='checked'/><span>M</span></li></ul></div>",
+            "product_add_to_cart": "<button class='btn btn-primary add-to-cart' disabled>Agotado</button><span id='product-availability'>Agotado</span>",
+        }
+
+    b_k = bici_prueba(
+        sitio="Bicispasaje",
+        bici_id="bicispasaje-15685",
+        titulo="Bicicleta MMR Kaizen 30 2025",
+        precio=2799.0,
+        pvp_original=5999.0,
+        url="https://www.bicispasaje.es/es/montana/15685-166187-bicicleta-mmr-kaizen-30-2025.html",
+        talla=None, bateria_wh=None, peso_kg=None, km=0, garantia_anos=3,
+        cuadro_material=None, suspension_trasera="si", componentes=None, modalidad=None, recorrido_mm=None,
+    )
+    mem_c1 = {}
+    with patch("scrapers.enriquecedor_web._buscar_en_cache", side_effect=lambda k: mem_c1.get(k)), \
+         patch("scrapers.enriquecedor_web._guardar_en_cache", side_effect=lambda k, v: mem_c1.__setitem__(k, v)), \
+         patch("scrapers.enriquecedor_web.obtener_html_requests_simple", return_value=html_kaizen) as m_get, \
+         patch("scrapers.enriquecedor_web.Fetcher.get") as m_fg, \
+         patch("scrapers.enriquecedor_web._post_prestashop_refresh", side_effect=_ajax_ext_ok):
+        b_out = enriquecer_bici(b_k, url_ficha=b_k.url, usar_duckduckgo=False)
+    assert m_get.call_count == 1 and not m_fg.called
+    assert b_out.talla == "M"
+    assert b_out.range_extender_wh == 250
+    assert b_out.bateria_wh == 650
+    assert b_out.precio == 3266.59 and b_out.pvp_original == 7001.16
+
+    # Caso agotado con extender -> preserva 2.799 € y 400 Wh sin extender falso
+    def _ajax_ext_sin_stock(_url, payload):
+        return {
+            "product_variants": "<div class='product-variants-item'><ul><li class='disabled'><input class='input-radio disabled' type='radio' name='group[362]' value='4326' checked='checked'/><span>M</span></li></ul></div>",
+            "product_add_to_cart": "<button class='btn btn-primary add-to-cart' disabled>Agotado</button><span id='product-availability'>Agotado</span>",
+        }
+
+    b_k2 = bici_prueba(
+        sitio="Bicispasaje",
+        bici_id="bicispasaje-15685-agot",
+        titulo="Bicicleta MMR Kaizen 30 2025",
+        precio=2799.0,
+        pvp_original=5999.0,
+        url="https://www.bicispasaje.es/es/montana/15685-agot.html",
+        talla=None, bateria_wh=None, peso_kg=None, km=0, garantia_anos=3,
+        cuadro_material=None, suspension_trasera="si", componentes=None, modalidad=None, recorrido_mm=None,
+    )
+    mem_c2 = {}
+    with patch("scrapers.enriquecedor_web._buscar_en_cache", side_effect=lambda k: mem_c2.get(k)), \
+         patch("scrapers.enriquecedor_web._guardar_en_cache", side_effect=lambda k, v: mem_c2.__setitem__(k, v)), \
+         patch("scrapers.enriquecedor_web.obtener_html_requests_simple", return_value=html_kaizen), \
+         patch("scrapers.enriquecedor_web._post_prestashop_refresh", side_effect=_ajax_ext_sin_stock):
+        b_out2 = enriquecer_bici(b_k2, url_ficha=b_k2.url, usar_duckduckgo=False)
+    assert b_out2.talla == "M" and b_out2.range_extender_wh is None and b_out2.bateria_wh == 400
+    assert b_out2.precio == 2799.0 and b_out2.pvp_original == 5999.0
+
+
 if __name__ == "__main__":
     import requests as _req
 
@@ -4944,4 +5058,5 @@ if __name__ == "__main__":
         test_bloqueo_raymon_durok_full_power()
         test_bloqueo_olympia_ex900_full_power()
         test_t1_bicispasaje_scraper()
+        test_t2_prestashop_accesorio_extender_powermore()
         print("Todas las pruebas pasaron (GREEN).")

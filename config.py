@@ -170,10 +170,12 @@ _MAPA_TALLAS = {
 
 
 def normalizar_codigo_talla(raw: Optional[str]) -> Optional[str]:
-    """Normaliza códigos de talla ('MD'/'M/L' -> 'M', 'SM' -> 'S', 'LA'/'LG' -> 'L')."""
+    """Normaliza códigos de talla ('MD'/'S/M' -> 'M', 'SM' -> 'S', 'M (1,70 a 1,82 m)' -> 'M')."""
     if not raw:
         return None
-    limpio = re.sub(r"\s+", "", raw.strip().upper())
+    base = re.sub(r"\s*\([^)]*\)\s*$", "", raw.strip())
+    base = re.sub(r"^(?:TALLA|SIZE)\s*[:\-]?\s*", "", base, flags=re.IGNORECASE)
+    limpio = re.sub(r"\s+", "", base.upper())
     return _MAPA_TALLAS.get(limpio)
 
 
