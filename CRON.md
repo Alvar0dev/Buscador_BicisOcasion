@@ -109,7 +109,7 @@ Register-ScheduledTask `
 
 ### Limpieza post-campaña (después del `01/12/2026 01:00`)
 
-Una vez expirado `EndBoundary` tras Cyber Monday (`01/12/2026`), puedes deshabilitar o eliminar la tarea temporal manteniendo intacta `BuscadorBiciOcasion`:
+Una vez expirado `EndBoundary` tras Cyber Monday (`01/12/2026`), se desregistró la tarea temporal manteniendo intacta la ejecución diaria de `BuscadorBiciOcasion` a las `12:00` (comando aplicado en producción):
 
 ```powershell
 Unregister-ScheduledTask -TaskName "BuscadorBiciOcasion_BlackFriday" -Confirm:$false
