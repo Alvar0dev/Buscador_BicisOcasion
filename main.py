@@ -752,6 +752,29 @@ def exportar_radar_mercado_md(
     return destino
 
 
+def _es_estricta_diario_valida(bici, nota: float) -> bool:
+    """Valida si una bicicleta cumple filtros estrictos del canal diario y no es genérica floja."""
+    es_oc_w = es_bici_de_ocasion(bici) or (bici.sitio or "").lower() == "wallapop"
+    if not pasa_filtros_estrictos(bici, permitir_trail_respaldo=es_oc_w)[0]:
+        return False
+    if nota <= 4.5 and _es_anuncio_generico_sin_modelo(bici):
+        return False
+    return True
+
+
+def _filtrar_estrictas_validas(oportunidades: list) -> list:
+    """Devuelve oportunidades estrictas únicas ordenadas por importancia / valoración."""
+    estrictas_validas = []
+    vistos = set()
+    for op in oportunidades:
+        bici, nota = op[0], op[1]
+        if bici.bici_id in vistos or not _es_estricta_diario_valida(bici, nota):
+            continue
+        vistos.add(bici.bici_id)
+        estrictas_validas.append(op)
+    return estrictas_validas
+
+
 def seleccionar_por_portal(
     oportunidades: list,
     ultimo_analisis: Optional[dict] = None,
@@ -783,18 +806,8 @@ def seleccionar_por_portal(
         if not items_sitio:
             continue
 
-        estrictas_sitio = [
-            op for op in items_sitio
-            if pasa_filtros_estrictos(
-                op[0],
-                permitir_trail_respaldo=(
-                    es_bici_de_ocasion(op[0]) or (op[0].sitio or "").lower() == "wallapop"
-                ),
-            )[0]
-        ]
         estrictas_no_gen = [
-            op for op in estrictas_sitio
-            if op[1] > 4.5 or not _es_anuncio_generico_sin_modelo(op[0])
+            op for op in items_sitio if _es_estricta_diario_valida(op[0], op[1])
         ]
         respaldo_sitio = [
             op for op in items_sitio
@@ -809,14 +822,23 @@ def seleccionar_por_portal(
         if estrictas_no_gen:
             pool_sitio = estrictas_no_gen
             es_estricta_pool = True
-        elif estrictas_sitio:
-            pool_sitio = estrictas_sitio[:1]
-            es_estricta_pool = False
         elif respaldo_sitio:
             pool_sitio = respaldo_sitio[:1]
             es_estricta_pool = False
         else:
-            continue
+            estrictas_fallback = [
+                op for op in items_sitio
+                if pasa_filtros_estrictos(
+                    op[0],
+                    permitir_trail_respaldo=(
+                        es_bici_de_ocasion(op[0]) or (op[0].sitio or "").lower() == "wallapop"
+                    ),
+                )[0]
+            ]
+            if not estrictas_fallback:
+                continue
+            pool_sitio = estrictas_fallback[:1]
+            es_estricta_pool = False
 
         top1_item = pool_sitio[0]
         top1_id = top1_item[0].bici_id
@@ -917,19 +939,7 @@ def seleccionar_siguientes_sin_repetir(
       2. Si hay menos de `limite`, completa con estrictas no notificadas hoy (fuera de ids_omitir_hoy).
     Nunca rellena con bicicletas >= 21 kg.
     """
-    estrictas_validas = []
-    vistos = set()
-    for op in oportunidades:
-        bici, nota = op[0], op[1]
-        if bici.bici_id in vistos:
-            continue
-        es_oc_w = es_bici_de_ocasion(bici) or (bici.sitio or "").lower() == "wallapop"
-        if not pasa_filtros_estrictos(bici, permitir_trail_respaldo=es_oc_w)[0]:
-            continue
-        if nota <= 4.5 and _es_anuncio_generico_sin_modelo(bici):
-            continue
-        vistos.add(bici.bici_id)
-        estrictas_validas.append(op)
+    estrictas_validas = _filtrar_estrictas_validas(oportunidades)
 
     nunca_vistas = [
         (idx + 1, op)
@@ -959,6 +969,133 @@ def seleccionar_siguientes_sin_repetir(
             "es_estricta": True,
         })
     return seleccion
+
+
+def seleccionar_diario_con_rotacion_semanal(
+    oportunidades: list,
+    ultimo_analisis: Optional[dict] = None,
+    contexto_semana: Optional[Dict[str, Any]] = None,
+    limite: int = TOP_N_NOTIFICAR,
+    max_ocasiones_consecutivas: int = 3,
+) -> Dict[str, Any]:
+    """
+    Selecciona candidatas para el canal diario: si los resultados base se repiten
+    respecto a la semana anterior (últimos días), rota hasta 3 ocasiones consecutivas
+    mostrando grupos de 3 en importancia/valoración y al 4.º día vuelve a los primeros.
+    """
+    plan_base = seleccionar_por_portal(oportunidades, ultimo_analisis=ultimo_analisis)
+    estrictas_validas = _filtrar_estrictas_validas(oportunidades)
+    ids_estrictas = {op[0].bici_id for op in estrictas_validas}
+
+    base_top1_firma = sorted(bid for bid in plan_base["top1_ids"] if bid in ids_estrictas)
+    base_env_ids = [
+        x["item"][0].bici_id
+        for x in plan_base["seleccionados"]
+        if x["item"][0].bici_id in ids_estrictas
+    ]
+
+    ctx = contexto_semana or {}
+    top_conjuntos = ctx.get("top_conjuntos") or set()
+    env_conjuntos = ctx.get("env_conjuntos") or set()
+    ids_env_semana = ctx.get("ids_enviadas_semana") or set()
+    pingpong_por_firma = ctx.get("pingpong_ids_por_firma") or {}
+
+    coincide_semana = bool(base_top1_firma or base_env_ids) and (
+        (bool(base_top1_firma) and frozenset(base_top1_firma) in top_conjuntos)
+        or (bool(base_env_ids) and frozenset(base_env_ids) in env_conjuntos)
+        or (bool(base_env_ids) and all(bid in ids_env_semana for bid in base_env_ids))
+    )
+
+    estado_previo = (ultimo_analisis or {}).get("estado_portales") or {}
+    prev_rot = estado_previo.get("__diario_rotacion__") or {}
+    prev_salto = int(prev_rot.get("salto", 0) or 0)
+    prev_firma = list(prev_rot.get("base_firma") or [])
+    mismo_mercado_base = bool(prev_firma) and (base_top1_firma == prev_firma)
+
+    def _bloque_siguientes(excluir_ids: set, paso: int, vistos_base: list, excluir_base: list) -> Optional[Dict[str, Any]]:
+        siguientes = [
+            {
+                "sitio": op[0].sitio,
+                "item": op,
+                "posicion": idx + 1,
+                "es_rot2": False,
+                "retorno_top1": False,
+                "es_estricta": True,
+            }
+            for idx, op in enumerate(estrictas_validas)
+            if op[0].bici_id not in excluir_ids
+        ][:limite]
+        if not siguientes:
+            return None
+        nuevos_ids = [x["item"][0].bici_id for x in siguientes]
+        nuevo_estado = dict(plan_base["estado_portales"])
+        nuevo_estado["__diario_rotacion__"] = {
+            "salto": paso,
+            "base_firma": base_top1_firma,
+            "base_excluir_ids": excluir_base,
+            "vistos_ciclo": list(vistos_base) + nuevos_ids,
+        }
+        return {
+            "seleccionados": siguientes,
+            "estado_portales": nuevo_estado,
+            "top1_ids": plan_base["top1_ids"],
+            "portales_rotados": [],
+            "portales_retorno_top1": [],
+            "rotacion_semanal_paso": paso,
+            "rotacion_semanal_retorno": False,
+        }
+
+    def _retorno_primeros(marcar_retorno: bool) -> Dict[str, Any]:
+        plan_reset = (
+            seleccionar_por_portal(oportunidades, ultimo_analisis=None)
+            if marcar_retorno
+            else plan_base
+        )
+        seleccionados_ret = [
+            {**entry, "retorno_top1": True if marcar_retorno else entry["retorno_top1"]}
+            for entry in plan_reset["seleccionados"]
+        ]
+        nuevo_estado = dict(plan_reset["estado_portales"])
+        nuevo_estado["__diario_rotacion__"] = {
+            "salto": 0,
+            "base_firma": base_top1_firma,
+            "base_excluir_ids": [],
+            "vistos_ciclo": [],
+        }
+        return {
+            "seleccionados": seleccionados_ret,
+            "estado_portales": nuevo_estado,
+            "top1_ids": plan_reset["top1_ids"],
+            "portales_rotados": [] if marcar_retorno else plan_reset["portales_rotados"],
+            "portales_retorno_top1": (
+                [x["sitio"] for x in seleccionados_ret]
+                if marcar_retorno
+                else plan_reset["portales_retorno_top1"]
+            ),
+            "rotacion_semanal_paso": 0,
+            "rotacion_semanal_retorno": marcar_retorno,
+        }
+
+    if mismo_mercado_base and 1 <= prev_salto < max_ocasiones_consecutivas:
+        prev_excluir = list(prev_rot.get("base_excluir_ids") or [])
+        prev_vistos = list(prev_rot.get("vistos_ciclo") or [])
+        excluir = set(prev_excluir) | set(base_top1_firma) | set(base_env_ids) | set(prev_vistos)
+        bloque = _bloque_siguientes(excluir, prev_salto + 1, prev_vistos, prev_excluir)
+        return bloque if bloque is not None else _retorno_primeros(marcar_retorno=True)
+
+    if mismo_mercado_base and prev_salto >= max_ocasiones_consecutivas:
+        return _retorno_primeros(marcar_retorno=True)
+
+    if (prev_salto == 0 or not mismo_mercado_base) and coincide_semana:
+        base_excluir = sorted(
+            set(base_top1_firma)
+            | set(base_env_ids)
+            | set(pingpong_por_firma.get(tuple(base_top1_firma), set()))
+        )
+        bloque = _bloque_siguientes(set(base_excluir), 1, [], base_excluir)
+        return bloque if bloque is not None else _retorno_primeros(marcar_retorno=False)
+
+    return _retorno_primeros(marcar_retorno=False)
 
 
 def _despachar_alertas_sniper(
@@ -1352,6 +1489,8 @@ def _ejecutar_busqueda_interna(
 
     ultimo_analisis = db.obtener_ultimo_analisis()
     estado_portales_previo = (ultimo_analisis or {}).get("estado_portales") or {}
+    rot_semanal_paso = 0
+    rot_semanal_retorno = False
 
     if oportunidades:
         for op in oportunidades:
@@ -1375,10 +1514,44 @@ def _ejecutar_busqueda_interna(
                 f"[main] Modo --omitir-enviadas: seleccionada(s) {len(seleccionados)} bici(s) siguientes "
                 f"(< 21 kg, > 500 Wh) | mejor nota: {mejor_nota}/10."
             )
+        elif not modo_caza_activo:
+            contexto_semana = db.obtener_contexto_semana_anterior(dias=8)
+            plan = seleccionar_diario_con_rotacion_semanal(
+                oportunidades,
+                ultimo_analisis=ultimo_analisis,
+                contexto_semana=contexto_semana,
+                limite=TOP_N_NOTIFICAR,
+            )
+            seleccionados = plan["seleccionados"]
+            nuevo_estado_portales = plan["estado_portales"]
+            top1_ids_por_portal = plan["top1_ids"]
+            rot_semanal_paso = int(plan.get("rotacion_semanal_paso") or 0)
+            rot_semanal_retorno = bool(plan.get("rotacion_semanal_retorno"))
+
+            mejor_nota = max((x["item"][1] for x in seleccionados), default=0.0)
+            if rot_semanal_paso > 0:
+                logger.info(
+                    f"[main] Rotación semanal consecutiva (ocasión {rot_semanal_paso}/3): "
+                    f"seleccionada(s) {len(seleccionados)} siguientes por valoración | mejor nota: {mejor_nota}/10."
+                )
+            elif rot_semanal_retorno:
+                logger.info(
+                    f"[main] 4.º día consecutivo sin cambios — vuelven los primeros puestos (#1) "
+                    f"| seleccionada(s) {len(seleccionados)} | mejor nota: {mejor_nota}/10."
+                )
+            else:
+                logger.info(
+                    f"[main] Seleccionada(s) {len(seleccionados)} bici(s) (1 por página con stock) "
+                    f"| mejor nota: {mejor_nota}/10 | Mega Chollos en pool: {mega_chollos_count} "
+                    f"| rotación #2 prevista: {plan['portales_rotados'] or 'ninguna'} "
+                    f"| retorno #1 previsto: {plan['portales_retorno_top1'] or 'ninguno'}."
+                )
         else:
             plan = seleccionar_por_portal(oportunidades, ultimo_analisis=ultimo_analisis)
             seleccionados = plan["seleccionados"]
-            nuevo_estado_portales = plan["estado_portales"]
+            nuevo_estado_portales = dict(plan["estado_portales"])
+            if "__diario_rotacion__" in estado_portales_previo:
+                nuevo_estado_portales["__diario_rotacion__"] = estado_portales_previo["__diario_rotacion__"]
             top1_ids_por_portal = plan["top1_ids"]
 
             mejor_nota = max((x["item"][1] for x in seleccionados), default=0.0)
@@ -1419,33 +1592,48 @@ def _ejecutar_busqueda_interna(
             es_mega = es_mega_chollo(bici, nota)
             tag_mega = " [💥 MEGA CHOLLO]" if es_mega else ""
 
-            if enviar(
-                bici,
-                nota,
-                desglose,
-                precio_anterior=precio_anterior,
-                seguimiento=seguimiento,
-                aviso_top_repetido=es_rot2,
-                ranking_posicion=pos_portal,
-                es_rotacion_portal=(es_rot2 and not omitir_enviadas),
-                aviso_retorno_top1=ret_top1,
-            ):
+            kwargs_enviar = {
+                "precio_anterior": precio_anterior,
+                "seguimiento": seguimiento,
+                "aviso_top_repetido": es_rot2 or rot_semanal_paso > 0,
+                "ranking_posicion": pos_portal,
+                "es_rotacion_portal": (es_rot2 and not omitir_enviadas and rot_semanal_paso == 0),
+                "aviso_retorno_top1": ret_top1,
+            }
+            if rot_semanal_paso > 0:
+                kwargs_enviar["rotacion_semanal_paso"] = rot_semanal_paso
+            if rot_semanal_retorno:
+                kwargs_enviar["rotacion_semanal_retorno"] = True
+
+            if enviar(bici, nota, desglose, **kwargs_enviar):
                 db.registrar(bici, nota, precio_anterior=precio_anterior)
                 enviados_ids.append(bici.bici_id)
-                if not omitir_enviadas and sitio_entry in nuevo_estado_portales:
+                if not omitir_enviadas and rot_semanal_paso == 0 and not rot_semanal_retorno and sitio_entry in nuevo_estado_portales:
+                    estado_portales_confirmado[sitio_entry] = nuevo_estado_portales[sitio_entry]
+                elif rot_semanal_retorno and sitio_entry in nuevo_estado_portales:
                     estado_portales_confirmado[sitio_entry] = nuevo_estado_portales[sitio_entry]
                 if es_rot2:
                     portales_rotados.append(sitio_entry)
                 elif ret_top1:
                     portales_retorno_top1.append(sitio_entry)
                 total_notificadas += 1
-                estado_tag = f" (sig #{pos_portal})" if omitir_enviadas else (" (rot #2)" if es_rot2 else (" (retorno #1)" if ret_top1 else " (#1)"))
+                estado_tag = (
+                    f" (sem {rot_semanal_paso}/3 #{pos_portal})"
+                    if rot_semanal_paso > 0
+                    else (
+                        " (retorno semanal #1)"
+                        if rot_semanal_retorno
+                        else (f" (sig #{pos_portal})" if omitir_enviadas else (" (rot #2)" if es_rot2 else (" (retorno #1)" if ret_top1 else " (#1)")))
+                    )
+                )
                 logger.info(
                     f"  NOTIFICADA [{bici.sitio}{estado_tag}]: {bici.titulo} "
                     f"({bici.peso_kg} kg) - Nota {nota}/10{tag_mega}"
                 )
 
-        aviso_top_repetido = bool(portales_rotados)
+        if enviados_ids and "__diario_rotacion__" in nuevo_estado_portales:
+            estado_portales_confirmado["__diario_rotacion__"] = nuevo_estado_portales["__diario_rotacion__"]
+        aviso_top_repetido = bool(portales_rotados) or rot_semanal_paso > 0
     else:
         logger.info(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] "
                     "No se encontraron bicis aptas en ninguno de los sitios.\n")
@@ -1501,6 +1689,8 @@ def _ejecutar_busqueda_interna(
             "offset_usado": 0,
             "portales_rotados": portales_rotados,
             "portales_retorno_top1": portales_retorno_top1,
+            "rotacion_semanal_paso": rot_semanal_paso,
+            "rotacion_semanal_retorno": rot_semanal_retorno,
             "total_en_catalogo": stats_radar.get("total", 0),
             "total_en_vigilancia": len(stats_radar.get("en_vigilancia", [])),
             "sniper_notificadas": sniper_notificadas,

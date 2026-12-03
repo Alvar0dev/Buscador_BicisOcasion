@@ -732,6 +732,88 @@ class BaseDatos:
                 "estado_portales": estado_portales,
             }
 
+    def obtener_contexto_semana_anterior(self, dias: int = 8) -> Dict[str, Any]:
+        """
+        Resume ejecuciones y envíos previos al día actual dentro de la ventana semanal,
+        para detectar resultados repetidos respecto a la semana anterior sin contaminar
+        corridas realizadas en el mismo día (como pruebas unitarias o segundo barrido).
+        """
+        import json
+        ventana = f"-{max(1, int(dias))} days"
+        top_conjuntos = set()
+        env_conjuntos = set()
+        pingpong_ids_por_firma: Dict[tuple, set] = {}
+        ids_enviadas_semana = set()
+
+        with self._conectar() as conn:
+            filas_an = conn.execute(
+                """
+                SELECT top3_ids, enviados_ids, estado_portales
+                FROM analisis_ejecuciones
+                WHERE date(fecha) >= date('now', ?)
+                  AND date(fecha) < date('now')
+                ORDER BY id DESC
+                """,
+                (ventana,),
+            ).fetchall()
+            for fila in filas_an:
+                try:
+                    top3 = [str(x) for x in json.loads(fila["top3_ids"] or "[]") if x]
+                except Exception:
+                    top3 = []
+                try:
+                    envs = [str(x) for x in json.loads(fila["enviados_ids"] or "[]") if x]
+                except Exception:
+                    envs = []
+                try:
+                    ep = json.loads(fila["estado_portales"] or "{}") if fila["estado_portales"] else {}
+                except Exception:
+                    ep = {}
+
+                if top3:
+                    top_conjuntos.add(frozenset(top3))
+                if envs:
+                    env_conjuntos.add(frozenset(envs))
+                    ids_enviadas_semana.update(envs)
+
+                rot_ep = ep.get("__diario_rotacion__") if isinstance(ep, dict) else None
+                en_rotacion_semanal = bool(isinstance(rot_ep, dict) and (rot_ep.get("salto") or 0) > 0)
+                top1_ep = {
+                    str(v.get("top1_id"))
+                    for k, v in (ep.items() if isinstance(ep, dict) else ())
+                    if not str(k).startswith("__") and isinstance(v, dict) and v.get("top1_id")
+                }
+                es_corrida_normal = (
+                    bool(top3)
+                    and not en_rotacion_semanal
+                    and (not top1_ep or set(top3) == top1_ep)
+                )
+                if es_corrida_normal:
+                    firma = tuple(sorted(top3))
+                    bucket = pingpong_ids_por_firma.setdefault(firma, set())
+                    bucket.update(top3)
+                    bucket.update(envs)
+
+            filas_env = conn.execute(
+                """
+                SELECT bici_id
+                FROM bicis_enviadas
+                WHERE date(fecha_envio) >= date('now', ?)
+                  AND date(fecha_envio) < date('now')
+                """,
+                (ventana,),
+            ).fetchall()
+            for fila in filas_env:
+                if fila["bici_id"]:
+                    ids_enviadas_semana.add(str(fila["bici_id"]))
+
+        return {
+            "top_conjuntos": top_conjuntos,
+            "env_conjuntos": env_conjuntos,
+            "pingpong_ids_por_firma": pingpong_ids_por_firma,
+            "ids_enviadas_semana": ids_enviadas_semana,
+        }
+
     # ---------------------------------------------------------------------------
     # ALERTAS SNIPER BLACK FRIDAY / CYBER MONDAY (DEDUP Y PRECIO PREVIO)
     # ---------------------------------------------------------------------------

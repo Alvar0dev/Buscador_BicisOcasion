@@ -5202,6 +5202,170 @@ def test_t3_ampliables_powermore_y_trail_ligeras():
     assert "+210 Wh" in msg_fazua
 
 
+def test_rotacion_semanal_consecutiva_3_ocasiones_y_retorno():
+    """Diario: ante repetición vs semana anterior, rota 3 ocasiones siguientes y al 4.º día vuelve a primeros."""
+    import json
+    import sqlite3
+    from main import ejecutar_busqueda, seleccionar_diario_con_rotacion_semanal
+    from notifier import formatear_heartbeat, formatear_mensaje
+
+    # 1. Ciclo completo 5 días con 13 bicis estrictas (3 base + pingpong alt + 9 siguientes)
+    fd, ruta_db = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    try:
+        db = BaseDatos(ruta=ruta_db)
+
+        def _b(bid, sitio, peso=17.5, precio=2400.0):
+            return bici_prueba(
+                sitio=sitio,
+                bici_id=bid,
+                titulo=f"Wilier Urta Hybrid {bid}",
+                precio=precio,
+                peso_kg=peso,
+                bateria_wh=540,
+                modalidad="XC",
+                recorrido_mm=110,
+                suspension_trasera="si",
+                garantia_anos=0 if sitio == "Wallapop" else 2,
+                es_ocasion=True,
+            )
+
+        ops = [
+            (_b("b0", "Wallapop", 16.5, 2200.0), 9.6, "D"),
+            (_b("b1", "Buhobike", 16.8, 2400.0), 9.5, "D"),
+            (_b("b2", "Bike Ocasión", 17.0, 2500.0), 9.4, "D"),
+            (_b("w-alt", "Wallapop", 17.2, 2450.0), 9.3, "D"),
+            (_b("b3", "Wallapop", 17.3, 2550.0), 9.0, "D"),
+            (_b("b4", "Wallapop", 17.4, 2600.0), 8.9, "D"),
+            (_b("b5", "Wallapop", 17.5, 2650.0), 8.8, "D"),
+            (_b("b6", "Wallapop", 17.6, 2700.0), 8.5, "D"),
+            (_b("b7", "Wallapop", 17.7, 2750.0), 8.4, "D"),
+            (_b("b8", "Wallapop", 17.8, 2800.0), 8.3, "D"),
+            (_b("b9", "Wallapop", 17.9, 2850.0), 8.0, "D"),
+            (_b("b10", "Wallapop", 18.0, 2900.0), 7.9, "D"),
+            (_b("b11", "Wallapop", 18.1, 2950.0), 7.8, "D"),
+        ]
+
+        # Sembrar historial de la semana anterior (-7d y -1d) con ping-pong entre [b0,b1,b2] y [w-alt,b1,b2]
+        with sqlite3.connect(ruta_db) as conn:
+            conn.execute(
+                "INSERT INTO analisis_ejecuciones (fecha, top3_ids, enviados_ids, offset_usado, repetido, estado_portales) "
+                "VALUES (datetime('now', '-7 days'), ?, ?, 0, 0, ?)",
+                (
+                    json.dumps(["b0", "b1", "b2"]),
+                    json.dumps(["b0", "b1", "b2"]),
+                    json.dumps({
+                        "Wallapop": {"top1_id": "b0", "enviado_id": "b0", "posicion": 1},
+                        "Buhobike": {"top1_id": "b1", "enviado_id": "b1", "posicion": 1},
+                        "Bike Ocasión": {"top1_id": "b2", "enviado_id": "b2", "posicion": 1},
+                    }),
+                ),
+            )
+            conn.execute(
+                "INSERT INTO analisis_ejecuciones (fecha, top3_ids, enviados_ids, offset_usado, repetido, estado_portales) "
+                "VALUES (datetime('now', '-1 day'), ?, ?, 0, 1, ?)",
+                (
+                    json.dumps(["b0", "b1", "b2"]),
+                    json.dumps(["w-alt", "b1", "b2"]),
+                    json.dumps({
+                        "Wallapop": {"top1_id": "b0", "enviado_id": "w-alt", "posicion": 2},
+                        "Buhobike": {"top1_id": "b1", "enviado_id": "b1", "posicion": 1},
+                        "Bike Ocasión": {"top1_id": "b2", "enviado_id": "b2", "posicion": 1},
+                    }),
+                ),
+            )
+            for bid in ("b0", "b1", "b2", "w-alt"):
+                conn.execute(
+                    "INSERT INTO bicis_enviadas (bici_id, sitio, titulo, precio, url, nota, fecha_envio) "
+                    "VALUES (?, 'Wallapop', ?, 2400.0, ?, 9.0, datetime('now', '-2 days'))",
+                    (bid, f"Wilier {bid}", f"https://ex/{bid}"),
+                )
+            conn.commit()
+
+        envios_seq = []
+        hbs_seq = []
+        with patch("main.BaseDatos", return_value=db), \
+             patch("main._recolectar_oportunidades", return_value=ops), \
+             patch("main.exportar_radar_mercado_md"), \
+             patch("main.enviar", side_effect=lambda b, *a, **kw: envios_seq.append((b.bici_id, dict(kw))) or True), \
+             patch("main.enviar_heartbeat", side_effect=lambda r: hbs_seq.append(dict(r)) or True), \
+             patch("main.enviar_heartbeat_black_friday"):
+
+            # Ocasión 1 (detecta repetición vs semana anterior): salta ping-pong y pone [b3, b4, b5]
+            ejecutar_busqueda(forzar_envio=False)
+            assert [x[0] for x in envios_seq] == ["b3", "b4", "b5"]
+            assert envios_seq[0][1].get("rotacion_semanal_paso") == 1
+            msg_o1 = formatear_mensaje(ops[4][0], 9.0, "D", **envios_seq[0][1])
+            assert "ocasión 1/3" in msg_o1.lower()
+            assert "Rotación semanal" in formatear_heartbeat(hbs_seq[-1])
+
+            # Ocasión 2 (día siguiente sin cambios): [b6, b7, b8]
+            envios_seq.clear()
+            ejecutar_busqueda(forzar_envio=False)
+            assert [x[0] for x in envios_seq] == ["b6", "b7", "b8"]
+            assert envios_seq[0][1].get("rotacion_semanal_paso") == 2
+
+            # Ocasión 3 (tercer día consecutivo): [b9, b10, b11]
+            envios_seq.clear()
+            ejecutar_busqueda(forzar_envio=False)
+            assert [x[0] for x in envios_seq] == ["b9", "b10", "b11"]
+            assert envios_seq[0][1].get("rotacion_semanal_paso") == 3
+
+            # Ocasión 4 (el cuarto día no ha cambiado -> vuelven los primeros [b0, b1, b2])
+            envios_seq.clear()
+            ejecutar_busqueda(forzar_envio=False)
+            assert {x[0] for x in envios_seq} == {"b0", "b1", "b2"}
+            assert all(x[1].get("rotacion_semanal_retorno") is True for x in envios_seq)
+            msg_ret = formatear_mensaje(ops[0][0], 9.6, "D", **envios_seq[0][1])
+            assert "primeros puestos" in msg_ret.lower()
+
+            # Ocasión 5 (día siguiente continúa sin cambios -> vuelve a [b3, b4, b5])
+            envios_seq.clear()
+            ejecutar_busqueda(forzar_envio=False)
+            assert [x[0] for x in envios_seq] == ["b3", "b4", "b5"]
+            assert envios_seq[0][1].get("rotacion_semanal_paso") == 1
+
+            # Fallo de envío en ocasión 2 no debe avanzar salto ni pisar vistos_ciclo
+            envios_seq.clear()
+            with patch("main.enviar", return_value=False):
+                ejecutar_busqueda(forzar_envio=False)
+            ult_fallo = db.obtener_ultimo_analisis()
+            assert ult_fallo["estado_portales"]["__diario_rotacion__"]["salto"] == 1
+
+            # Cambio real de mercado (b_nuevo supera a b0) interrumpe el ciclo y vuelve a Base nueva
+            b_new = _b("b-new", "Wallapop", 15.9, 2100.0)
+            ops_new = [(b_new, 9.9, "Nueva #1")] + ops
+            with patch("main._recolectar_oportunidades", return_value=ops_new):
+                envios_seq.clear()
+                ejecutar_busqueda(forzar_envio=False)
+            assert envios_seq[0][0] == "b-new"
+            assert all(x[1].get("rotacion_semanal_paso", 0) == 0 for x in envios_seq)
+
+        # 2. Agotamiento antes de 3 pasos con piscina pequeña (solo 7 estrictas + 1 pesada >=21 kg ignorada)
+        ops_corto = ops[:3] + ops[4:8] + [
+            (bici_prueba(sitio="Wallapop", bici_id="pes-22", titulo="BH Pesada", precio=2500.0, peso_kg=22.5, bateria_wh=600), 4.0, "Pesada")
+        ]
+        ctx_corto = {
+            "top_conjuntos": {frozenset(["b0", "b1", "b2"])},
+            "env_conjuntos": {frozenset(["b0", "b1", "b2"])},
+            "pingpong_ids_por_firma": {("b0", "b1", "b2"): {"b0", "b1", "b2"}},
+            "ids_enviadas_semana": {"b0", "b1", "b2"},
+        }
+        p1 = seleccionar_diario_con_rotacion_semanal(ops_corto, ultimo_analisis=None, contexto_semana=ctx_corto)
+        assert [x["item"][0].bici_id for x in p1["seleccionados"]] == ["b3", "b4", "b5"]
+        p2 = seleccionar_diario_con_rotacion_semanal(ops_corto, ultimo_analisis={"estado_portales": p1["estado_portales"]}, contexto_semana=ctx_corto)
+        assert [x["item"][0].bici_id for x in p2["seleccionados"]] == ["b6"]  # nunca rellena con pes-22
+        p3 = seleccionar_diario_con_rotacion_semanal(ops_corto, ultimo_analisis={"estado_portales": p2["estado_portales"]}, contexto_semana=ctx_corto)
+        assert {x["item"][0].bici_id for x in p3["seleccionados"]} == {"b0", "b1", "b2"}
+        assert p3["rotacion_semanal_retorno"] is True
+    finally:
+        try:
+            if os.path.exists(ruta_db):
+                os.unlink(ruta_db)
+        except (PermissionError, OSError):
+            pass
+
+
 if __name__ == "__main__":
     import requests as _req
 
@@ -5269,4 +5433,5 @@ if __name__ == "__main__":
         test_t2_prestashop_accesorio_extender_powermore()
         test_s2_prestashop_accesorio_snapback_y_select()
         test_t3_ampliables_powermore_y_trail_ligeras()
+        test_rotacion_semanal_consecutiva_3_ocasiones_y_retorno()
         print("Todas las pruebas pasaron (GREEN).")

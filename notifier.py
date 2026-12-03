@@ -155,6 +155,8 @@ def formatear_mensaje(
     ranking_posicion: Optional[int] = None,
     es_rotacion_portal: bool = False,
     aviso_retorno_top1: bool = False,
+    rotacion_semanal_paso: int = 0,
+    rotacion_semanal_retorno: bool = False,
 ) -> str:
     """
     Construye el mensaje Markdown para Telegram (S9).
@@ -232,7 +234,18 @@ def formatear_mensaje(
             linea_seguimiento = f"📊 Seguimiento: {' | '.join(partes_seg)}\n"
 
     banner_repetido = ""
-    if aviso_top_repetido and es_rotacion_portal:
+    if rotacion_semanal_paso > 0:
+        pos_txt = f" (#{ranking_posicion} del catálogo)" if ranking_posicion is not None else ""
+        banner_repetido = (
+            f"🔄 *Resultados sin cambios respecto a la semana anterior (ocasión {rotacion_semanal_paso}/3)*\n"
+            f"💡 _Exponiendo siguientes en importancia / valoración{pos_txt}:_\n\n"
+        )
+    elif rotacion_semanal_retorno:
+        banner_repetido = (
+            f"🔁 *4.º día consecutivo sin cambios — vuelven los primeros puestos (#1)*\n"
+            f"💡 _Tras 3 ocasiones rotando por valoración, retomamos las mejores opciones de cada portal:_\n\n"
+        )
+    elif aviso_top_repetido and es_rotacion_portal:
         banner_repetido = (
             f"🔄 *#1 de {bici.sitio} sin cambios respecto al análisis anterior*\n"
             f"💡 _Exponiendo alternativa #2 de {bici.sitio}:_\n\n"
@@ -289,6 +302,8 @@ def enviar(
     ranking_posicion: Optional[int] = None,
     es_rotacion_portal: bool = False,
     aviso_retorno_top1: bool = False,
+    rotacion_semanal_paso: int = 0,
+    rotacion_semanal_retorno: bool = False,
 ) -> bool:
     """
     Envía el mensaje a Telegram. Devuelve True si tuvo éxito.
@@ -311,6 +326,8 @@ def enviar(
         ranking_posicion=ranking_posicion,
         es_rotacion_portal=es_rotacion_portal,
         aviso_retorno_top1=aviso_retorno_top1,
+        rotacion_semanal_paso=rotacion_semanal_paso,
+        rotacion_semanal_retorno=rotacion_semanal_retorno,
     )
 
     es_mega = es_mega_chollo(bici, nota)
@@ -464,11 +481,20 @@ def formatear_heartbeat(resumen: dict) -> str:
     linea_bf = f"  • ⚡ Black Friday (Black Bike Beast): *{bf_notif}* enviada(s)\n" if bf_notif > 0 else ""
 
     linea_rotacion = ""
+    rot_sem_paso = int(resumen.get("rotacion_semanal_paso") or 0)
+    rot_sem_ret = bool(resumen.get("rotacion_semanal_retorno"))
     portales_rot = resumen.get("portales_rotados") or []
     portales_ret = resumen.get("portales_retorno_top1") or []
-    if portales_rot:
+    if rot_sem_paso > 0:
+        linea_rotacion += (
+            f"  • 🔄 Rotación semanal (ocasión {rot_sem_paso}/3 sin cambios): "
+            f"exponiendo {notificadas} siguientes por valoración\n"
+        )
+    elif rot_sem_ret:
+        linea_rotacion += "  • 🔁 Retorno semanal a primeros puestos (#1): ciclo consecutivo reiniciado\n"
+    if portales_rot and not rot_sem_paso:
         linea_rotacion += f"  • 🔄 Alternativa #2 (misma #1): {', '.join(portales_rot)}\n"
-    if portales_ret:
+    if portales_ret and not rot_sem_ret:
         linea_rotacion += f"  • 🏆 Retorno a #1 confirmada: {', '.join(portales_ret)}\n"
     if not linea_rotacion and resumen.get("top_repetido"):
         off = resumen.get("offset_usado", 3)
