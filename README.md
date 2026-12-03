@@ -750,7 +750,8 @@ El sistema no es un simple scraper de precios: está diseñado como un **embudo 
 ### 31. Rotación semanal consecutiva hasta 3 ocasiones en Diario y retorno (`03/12`)
 * **Por qué**:
   1. Con el mercado de ocasión prácticamente estático durante días consecutivos, el ping-pong anterior `#1 → #2 → #1` de `seleccionar_por_portal` alternaba únicamente dos combinaciones (`[mzn290yp0gzn, 25259, 464215]` vs `[x6qm5xme7qjy, 24839, 464215]`) respecto a la semana anterior — repitiendo además `464215` cada día porque Bike Ocasión solo tenía 1 estricta. En la pasada del `03/12 12:01` (`EXEC 53`), el cron volvió a enviar exactamente ese mismo trío mientras `@BlackBikeBeast_bot` ya rotaba su pool a `offset: 3`.
-  2. Además, como `bicis_enviadas` usa `INSERT OR REPLACE` sobrescribiendo `fecha_envio` en cada reenvío y `estado_portales` arrastra claves de portales que dejaron de tener candidatas activas (`Upway`), una detección ingenua habría fallado tras el primer envío del día o al comprobar `set(top3) == top1_ep`.
+  2. Rotar `#1 → #2 → #3` *dentro* de cada portal habría dejado atascadas las tiendas con 1–2 unidades (`Bike Ocasión`, `Buhobike`), por lo que se optó por avanzar **globalmente entre portales sobre las siguientes en importancia / valoración de compra** durante hasta **3 ocasiones consecutivas** antes de reiniciar en el **4.º día** a los primeros puestos (`#1`).
+  3. Además, como `bicis_enviadas` usa `INSERT OR REPLACE` sobrescribiendo `fecha_envio` en cada reenvío y `estado_portales` arrastra claves de portales que dejaron de tener candidatas activas (`Upway`), una detección ingenua habría fallado tras el primer envío del día o al comprobar `set(top3) == top1_ep`.
 * **Cómo se construyó**:
   * **Contexto semanal append-only (`db.py`)**: `BaseDatos.obtener_contexto_semana_anterior(dias=8)` consulta principalmente `analisis_ejecuciones` en la ventana `date('now', '-8 days') .. < date('now')` (más `bicis_enviadas` previas a hoy) sin que corridas repetidas en el mismo día contaminen ni disparen falsos positivos en tests; identifica corridas normales mediante `set(top3) <= top1_ep` (tolerando portales inactivos heredados), aísla pasadas `--omitir-enviadas` (`__modo_manual__`) y pasadas rotadas (`salto > 0`), y tolera JSON malformado o con tipos incompatibles.
   * **Selector progresivo por valoración en 3 ocasiones (`main.py`)**: `seleccionar_diario_con_rotacion_semanal` delega el cálculo base en `seleccionar_por_portal` (preservando la prioridad `estrictas_no_gen → estrictas_sitio → respaldo_sitio`), usa `_filtrar_estrictas_validas` y, si los resultados coinciden con la semana anterior, persiste `estado_portales["__diario_rotacion__"]` únicamente tras confirmar el envío por Telegram:
@@ -835,10 +836,10 @@ El sistema no es un simple scraper de precios: está diseñado como un **embudo 
 
 ## Estado actual y TODOs para mañana (`04/12/2026`)
 
-### Fotografía real del proyecto (`03/12/2026` — Rotación semanal 3 ocasiones en Diario & 10 Portales)
-- **Suite unitaria e integración (`python test_buscador.py`)**: **100% GREEN** tras el último cambio (`a16da7f`, cubriendo ciclo de 5 días `test_rotacion_semanal_consecutiva_3_ocasiones_y_retorno` + regresiones adversarias `test_rotacion_semanal_regresiones_adversariales` además de todas las suites de `Bicispasaje`, `PowerMore` y `Olympia EX900`).
+### Fotografía real del proyecto (`03/12/2026` — Consolidado en `main`, Rotación semanal & 10 Portales)
+- **Suite unitaria e integración (`python test_buscador.py`)**: **100% GREEN** tras el último cambio (cubriendo ciclo de 5 días `test_rotacion_semanal_consecutiva_3_ocasiones_y_retorno` + regresiones adversarias `test_rotacion_semanal_regresiones_adversariales`, `Bicispasaje`, `PowerMore` y `Olympia EX900`).
 - **Auditoría de automatización (`03/12`)**:
-  - `BuscadorBiciOcasion` corrió automáticamente a las **`12:01` CET** (`EXEC 53`, enviando el trío repetido previo) y tras el despliegue se validó manualmente la corrida de producción a las **`13:28–13:36` CET** (`EXEC 54`, `509.4s` por timeouts puntuales `curl 28` de `sanferbike.com` recuperados automáticamente con `StealthyFetcher` trayendo `72` bicis).
+  - `BuscadorBiciOcasion` ejecutó con éxito su cron diario (`LastRunTime: 03/12/2026 12:00:01`, `LastTaskResult: 0`, `NumberOfMissedRuns: 0`, próxima **`04/12/2026 12:00:00`**) con `EXEC 53`; tras desplegar la rotación semanal, se validó en vivo la corrida de producción (`EXEC 54`, `13:28–13:36` CET, `509.4s` por timeouts `curl 28` de `sanferbike.com` recuperados con `StealthyFetcher` trayendo `72` bicis).
 - **Validación en vivo (`03/12 13:28–13:36`, `python main.py --once`, `10/10` portales)**:
   - **10/10 portales operativos OK:** Wallapop (`518`), Bike Ocasión (`179`), Mammoth (`141`), Buhobike (`111`), Fabregues (`96`), Sanferbike (`72` vía fallback `StealthyFetcher`), Bicimarket (`57`), **Bicispasaje (`44`)**, Escapa (`37`) y Upway (`22`); **`56` candidatas pre-filtradas** (`16` respaldo Top 3) y **`10` candidatas aptas** en Diario.
   - **Rotación semanal en Diario (`Ocasión 1/3`, `EXEC 54`):** detectó coincidencia con la semana anterior (`base_excluir_ids`: `464215`, `24839`, `25259`, `mzn290yp0gzn`, `x6qm5xme7qjy`) y envió las **3 siguientes por valoración**: **`Orbea Rise M20`** (`Wallapop`, `2.599 €`, `18.3 kg`, `6.0/10`), **`Orbea Rise H30 Color Bronce Talla M`** (`Wallapop`, `2.700 €`, `20.5 kg`, `4.5/10`) y **`Orbea RiseH15 M-Bicicleta Manillar carbono`** (`Wallapop`, `2.950 €`, `20.5 kg`, `3.0/10`). Estado persistido en `__diario_rotacion__.salto = 1`.
@@ -849,17 +850,18 @@ El sistema no es un simple scraper de precios: está diseñado como un **embudo 
 
 | Componente | Estado |
 |------------|--------|
-| Rotación semanal consecutiva Diario (`1/3 → 2/3 → 3/3 → #1`, `51490e5`, `a16da7f`) | ✅ Verificado en vivo (`Ocasión 1/3` despachada, estado `salto=1` en DB) |
+| Bloqueos tempranos `Raymon Durok` y `Olympia EX900` (`a7dfdc1`) | ✅ En `main` y cubierto con TDD |
 | Scraper `BicispasajeScraper` + PrestaShop `PowerMore` (`e441727`, `4357916`, `cec86dc`) | ✅ Operativo en vivo (`44` bicis, fallback resiliente en `Sanferbike` `72`) |
 | Trail ligeras ampliables (`<= 150 mm`, `Bosch SX +250` / `Fazua +210`, `04a7fbf`) | ✅ Operativo en Beast/Sniper preservando Diario `XC <= 130 mm` |
-| Bloqueos tempranos `Raymon Durok` y `Olympia EX900` (`a7dfdc1`) | ✅ Operativos y cubiertos con TDD |
+| Rotación semanal consecutiva Diario (`1/3 → 2/3 → 3/3 → #1`, `51490e5`, `a16da7f`) | ✅ Verificado en vivo (`Ocasión 1/3` despachada, estado `salto=1` en DB) |
+| Cron diario `BuscadorBiciOcasion` (`12:00`, `10` portales) | ✅ En producción (`LastTaskResult: 0`, próximo `04/12 12:00`) |
 
 ### TODOs concretos para mañana (`04/12/2026`)
 
-- [ ] **1. Verificar progresión automática a `Ocasión 2/3` en el cron de las `12:00`**: confirmar tras la corrida automática de mañana (`04/12 12:00`) que Diario avanza limpiamente a **`Ocasión 2/3`** (o reinicia a `#1` con banner de retorno si ya no quedan estrictas no mostradas en el ciclo) sin repetir el bloque del `03/12`.
-- [ ] **2. Decidir merge/push de `feat/bicispasaje-powermore-trail` y criterio Diario `0 km`**: confirmar integración en `main` + `git push` y decidir si mantienes las Trail ligeras `0 km` (`<= 150 mm`) solo en **Beast + Sniper** o también en el Canal Diario.
-- [ ] **3. Bloquear modelos `Focus Jarifa²` (`6.7`, `6.7 X`, `6.8`) y `Wilier Karga Comp` antes de enriquecer**: siguen entrando al enriquecimiento (`Tiendas nuevas no-XC van a Beast`), por lo que añadir su patrón en `_PATRONES_NO_MTBD_COMUNES` / `_PATRONES_MODELO_FULL_POWER_PESADA` evitará ese trabajo extra.
-- [ ] **4. Evaluar optimización de timeout/fallback para `sanferbike.com`**: hoy `sanferbike.com` acumuló ~`450s` entre reintentos de `curl_cffi` (`30s x 3 x 2` por página) antes de conmutar a `StealthyFetcher`; valorar activar `usar_stealth_directo` temporalmente o reducir reintentos si vuelve a ocurrir mañana.
+- [ ] **1. Verificar progresión automática a `Ocasión 2/3` en el cron de las `12:00`**: confirmar tras la corrida automática de mañana (`04/12 12:00`, `Get-ScheduledTaskInfo BuscadorBiciOcasion`) que Diario avanza limpiamente a **`Ocasión 2/3`** (o reinicia a `#1` con banner de retorno si ya no quedan estrictas no mostradas en el ciclo) sin repetir el bloque del `03/12`, y revisar si `MMR Kaizen 30` sigue en stock en Bicispasaje.
+- [ ] **2. Bloquear `Focus Jarifa²` (`6.7`, `6.7 X`, `6.8`) y `Wilier Karga Comp` antes de enriquecer**: siguen entrando al enriquecimiento (`Tiendas nuevas no-XC van a Beast`) y son rechazadas luego en Perito IA (`0.5–2.5/10`); añadir patrones tempranos en `_PATRONES_NO_MTBD_COMUNES` / `_PATRONES_MODELO_FULL_POWER_PESADA` evitará ese trabajo extra.
+- [ ] **3. Decidir criterio Diario `0 km` para Trail ligeras y auditar `MMR Kaizen 10`**: confirmar si mantienes las Trail ligeras `0 km` (`<= 150 mm`) solo en **Beast + Sniper** o también en el Canal Diario, y comprobar si `MMR Kaizen 10` (`3.399,37 €`, `400 Wh`) o `Focus VAM² SL` (`2.199–2.414 €`) reponen stock en Talla `M` con extender.
+- [ ] **4. Optimizar timeout/fallback para `sanferbike.com` si persisten retrasos**: hoy `sanferbike.com` acumuló ~`450s` entre reintentos de `curl_cffi` (`30s x 3 x 2` por página) antes de conmutar a `StealthyFetcher`; valorar activar `usar_stealth_directo` temporalmente o reducir reintentos en `SitioObjetivo` si vuelve a ocurrir mañana.
 
 ### Dependencias instaladas
 
