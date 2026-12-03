@@ -708,28 +708,31 @@ class BaseDatos:
             ).fetchone()
             if not fila:
                 return None
-            try:
-                top3 = json.loads(fila["top3_ids"])
-            except Exception:
-                top3 = []
-            try:
-                enviados = json.loads(fila["enviados_ids"])
-            except Exception:
-                enviados = []
-            estado_portales = {}
-            if "estado_portales" in fila.keys() and fila["estado_portales"]:
+            def _json_lista(raw) -> list:
                 try:
-                    estado_portales = json.loads(fila["estado_portales"])
+                    val = json.loads(raw or "[]")
+                    return [str(x) for x in val if x] if isinstance(val, list) else []
                 except Exception:
-                    estado_portales = {}
+                    return []
+
+            def _json_dict(raw) -> dict:
+                try:
+                    val = json.loads(raw or "{}") if raw else {}
+                    return val if isinstance(val, dict) else {}
+                except Exception:
+                    return {}
+
+            top3 = _json_lista(fila["top3_ids"])
+            envs = _json_lista(fila["enviados_ids"])
+            ep = _json_dict(fila["estado_portales"]) if "estado_portales" in fila.keys() else {}
             return {
                 "id": fila["id"],
                 "fecha": fila["fecha"],
                 "top3_ids": top3,
-                "enviados_ids": enviados,
+                "enviados_ids": envs,
                 "offset_usado": fila["offset_usado"],
                 "repetido": bool(fila["repetido"]),
-                "estado_portales": estado_portales,
+                "estado_portales": ep,
             }
 
     def obtener_contexto_semana_anterior(self, dias: int = 8) -> Dict[str, Any]:
@@ -758,15 +761,18 @@ class BaseDatos:
             ).fetchall()
             for fila in filas_an:
                 try:
-                    top3 = [str(x) for x in json.loads(fila["top3_ids"] or "[]") if x]
+                    raw_top3 = json.loads(fila["top3_ids"] or "[]")
+                    top3 = [str(x) for x in raw_top3 if x] if isinstance(raw_top3, list) else []
                 except Exception:
                     top3 = []
                 try:
-                    envs = [str(x) for x in json.loads(fila["enviados_ids"] or "[]") if x]
+                    raw_envs = json.loads(fila["enviados_ids"] or "[]")
+                    envs = [str(x) for x in raw_envs if x] if isinstance(raw_envs, list) else []
                 except Exception:
                     envs = []
                 try:
-                    ep = json.loads(fila["estado_portales"] or "{}") if fila["estado_portales"] else {}
+                    raw_ep = json.loads(fila["estado_portales"] or "{}") if fila["estado_portales"] else {}
+                    ep = raw_ep if isinstance(raw_ep, dict) else {}
                 except Exception:
                     ep = {}
 
@@ -776,17 +782,23 @@ class BaseDatos:
                     env_conjuntos.add(frozenset(envs))
                     ids_enviadas_semana.update(envs)
 
-                rot_ep = ep.get("__diario_rotacion__") if isinstance(ep, dict) else None
-                en_rotacion_semanal = bool(isinstance(rot_ep, dict) and (rot_ep.get("salto") or 0) > 0)
+                rot_ep = ep.get("__diario_rotacion__")
+                try:
+                    salto_ep = int(rot_ep.get("salto") or 0) if isinstance(rot_ep, dict) else 0
+                except (TypeError, ValueError):
+                    salto_ep = 0
+                en_rotacion_semanal = salto_ep > 0
+                es_manual_omitir = ep.get("__modo_manual__") == "omitir_enviadas"
                 top1_ep = {
                     str(v.get("top1_id"))
-                    for k, v in (ep.items() if isinstance(ep, dict) else ())
+                    for k, v in ep.items()
                     if not str(k).startswith("__") and isinstance(v, dict) and v.get("top1_id")
                 }
                 es_corrida_normal = (
                     bool(top3)
                     and not en_rotacion_semanal
-                    and (not top1_ep or set(top3) == top1_ep)
+                    and not es_manual_omitir
+                    and (not top1_ep or set(top3) <= top1_ep)
                 )
                 if es_corrida_normal:
                     firma = tuple(sorted(top3))

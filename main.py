@@ -806,8 +806,17 @@ def seleccionar_por_portal(
         if not items_sitio:
             continue
 
+        estrictas_sitio = [
+            op for op in items_sitio
+            if pasa_filtros_estrictos(
+                op[0],
+                permitir_trail_respaldo=(
+                    es_bici_de_ocasion(op[0]) or (op[0].sitio or "").lower() == "wallapop"
+                ),
+            )[0]
+        ]
         estrictas_no_gen = [
-            op for op in items_sitio if _es_estricta_diario_valida(op[0], op[1])
+            op for op in estrictas_sitio if _es_estricta_diario_valida(op[0], op[1])
         ]
         respaldo_sitio = [
             op for op in items_sitio
@@ -822,23 +831,14 @@ def seleccionar_por_portal(
         if estrictas_no_gen:
             pool_sitio = estrictas_no_gen
             es_estricta_pool = True
+        elif estrictas_sitio:
+            pool_sitio = estrictas_sitio[:1]
+            es_estricta_pool = False
         elif respaldo_sitio:
             pool_sitio = respaldo_sitio[:1]
             es_estricta_pool = False
         else:
-            estrictas_fallback = [
-                op for op in items_sitio
-                if pasa_filtros_estrictos(
-                    op[0],
-                    permitir_trail_respaldo=(
-                        es_bici_de_ocasion(op[0]) or (op[0].sitio or "").lower() == "wallapop"
-                    ),
-                )[0]
-            ]
-            if not estrictas_fallback:
-                continue
-            pool_sitio = estrictas_fallback[:1]
-            es_estricta_pool = False
+            continue
 
         top1_item = pool_sitio[0]
         top1_id = top1_item[0].bici_id
@@ -1006,10 +1006,16 @@ def seleccionar_diario_con_rotacion_semanal(
         or (bool(base_env_ids) and all(bid in ids_env_semana for bid in base_env_ids))
     )
 
-    estado_previo = (ultimo_analisis or {}).get("estado_portales") or {}
-    prev_rot = estado_previo.get("__diario_rotacion__") or {}
-    prev_salto = int(prev_rot.get("salto", 0) or 0)
-    prev_firma = list(prev_rot.get("base_firma") or [])
+    raw_ep = (ultimo_analisis or {}).get("estado_portales") if isinstance(ultimo_analisis, dict) else {}
+    estado_previo = raw_ep if isinstance(raw_ep, dict) else {}
+    raw_rot = estado_previo.get("__diario_rotacion__")
+    prev_rot = raw_rot if isinstance(raw_rot, dict) else {}
+    try:
+        prev_salto = int(prev_rot.get("salto", 0) or 0)
+    except (TypeError, ValueError):
+        prev_salto = 0
+    raw_firma = prev_rot.get("base_firma")
+    prev_firma = list(raw_firma) if isinstance(raw_firma, list) else []
     mismo_mercado_base = bool(prev_firma) and (base_top1_firma == prev_firma)
 
     def _bloque_siguientes(excluir_ids: set, paso: int, vistos_base: list, excluir_base: list) -> Optional[Dict[str, Any]]:
@@ -1633,6 +1639,10 @@ def _ejecutar_busqueda_interna(
 
         if enviados_ids and "__diario_rotacion__" in nuevo_estado_portales:
             estado_portales_confirmado["__diario_rotacion__"] = nuevo_estado_portales["__diario_rotacion__"]
+        if omitir_enviadas and enviados_ids:
+            estado_portales_confirmado["__modo_manual__"] = "omitir_enviadas"
+        elif not omitir_enviadas:
+            estado_portales_confirmado.pop("__modo_manual__", None)
         aviso_top_repetido = bool(portales_rotados) or rot_semanal_paso > 0
     else:
         logger.info(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] "

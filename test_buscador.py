@@ -5366,6 +5366,96 @@ def test_rotacion_semanal_consecutiva_3_ocasiones_y_retorno():
             pass
 
 
+def test_rotacion_semanal_regresiones_adversariales():
+    """Regresión ODD: portal inactivo en estado_portales, JSON anómalo y paridad seleccionar_por_portal."""
+    import json
+    import sqlite3
+    from main import seleccionar_diario_con_rotacion_semanal, seleccionar_por_portal
+
+    # 1. Risk item 3 (ccd3e12 parity): estricta genérica (<21 kg, <=4.5) debe seguir ganando a respaldo (>=21 kg)
+    g1 = bici_prueba(sitio="Wallapop", bici_id="gen-18", titulo="Bici electrica", peso_kg=18.0, garantia_anos=0, es_ocasion=True)
+    r1 = bici_prueba(sitio="Wallapop", bici_id="resp-22", titulo="Orbea Rise Heavy", peso_kg=22.5, garantia_anos=0, es_ocasion=True)
+    plan_gr = seleccionar_por_portal([(g1, 4.0, "G"), (r1, 4.0, "R")], ultimo_analisis=None)
+    assert [x["item"][0].bici_id for x in plan_gr["seleccionados"]] == ["gen-18"]
+
+    # 2. Portal inactivo heredado en estado_portales (ej. Upway) + JSON malformado en DB
+    fd, ruta_db = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    try:
+        db = BaseDatos(ruta=ruta_db)
+        ep_con_inactivo = {
+            "Wallapop": {"top1_id": "w-top1", "enviado_id": "w-alt", "posicion": 2},
+            "Buhobike": {"top1_id": "b-top1", "enviado_id": "b-top1", "posicion": 1},
+            "Bike Ocasión": {"top1_id": "bo-top1", "enviado_id": "bo-top1", "posicion": 1},
+            "Upway": {"top1_id": "up-stale", "enviado_id": "up-stale", "posicion": 1},
+        }
+        ep_con_inactivo_2 = {
+            "Wallapop": {"top1_id": "w-top1", "enviado_id": "w-top1", "posicion": 1},
+            "Buhobike": {"top1_id": "b-top1", "enviado_id": "b-alt", "posicion": 2},
+            "Bike Ocasión": {"top1_id": "bo-top1", "enviado_id": "bo-top1", "posicion": 1},
+            "Upway": {"top1_id": "up-stale", "enviado_id": "up-stale", "posicion": 1},
+        }
+        with sqlite3.connect(ruta_db) as conn:
+            conn.execute(
+                "INSERT INTO analisis_ejecuciones (fecha, top3_ids, enviados_ids, estado_portales) "
+                "VALUES (datetime('now', '-2 days'), ?, ?, ?)",
+                (json.dumps(["bo-top1", "b-top1", "w-top1"]), json.dumps(["w-alt", "b-top1", "bo-top1"]), json.dumps(ep_con_inactivo)),
+            )
+            conn.execute(
+                "INSERT INTO analisis_ejecuciones (fecha, top3_ids, enviados_ids, estado_portales) "
+                "VALUES (datetime('now', '-1 day'), ?, ?, ?)",
+                (json.dumps(["bo-top1", "b-top1", "w-top1"]), json.dumps(["w-top1", "b-alt", "bo-top1"]), json.dumps(ep_con_inactivo_2)),
+            )
+            # Manual --omitir-enviadas y JSON corrupto/tipos inválidos no deben romper ni contaminar ping-pong
+            conn.execute(
+                "INSERT INTO analisis_ejecuciones (fecha, top3_ids, enviados_ids, estado_portales) "
+                "VALUES (datetime('now', '-1 day'), ?, ?, ?)",
+                (json.dumps(["man-1", "man-2", "man-3"]), json.dumps(["man-1", "man-2", "man-3"]), json.dumps(ep_con_inactivo_2)),
+            )
+            conn.execute(
+                "INSERT INTO analisis_ejecuciones (fecha, top3_ids, enviados_ids, estado_portales) "
+                "VALUES (datetime('now', '-2 days'), ?, ?, ?)",
+                (json.dumps({"k": "v"}), "{bad", json.dumps({"__diario_rotacion__": {"salto": "bad"}})),
+            )
+            conn.commit()
+
+        ctx = db.obtener_contexto_semana_anterior(dias=8)
+        firma = ("b-top1", "bo-top1", "w-top1")
+        assert firma in ctx["pingpong_ids_por_firma"]
+        assert {"w-alt", "b-alt"} <= ctx["pingpong_ids_por_firma"][firma]
+        assert ("man-1", "man-2", "man-3") not in ctx["pingpong_ids_por_firma"]
+
+        def _mk(bid, sitio, gar=0):
+            return bici_prueba(sitio=sitio, bici_id=bid, titulo=f"Wilier Urta Hybrid {bid}", garantia_anos=gar, es_ocasion=True)
+
+        ops = [
+            (_mk("w-top1", "Wallapop"), 9.6, "D"),
+            (_mk("bo-top1", "Bike Ocasión", 1), 9.5, "D"),
+            (_mk("b-top1", "Buhobike", 2), 9.4, "D"),
+            (_mk("w-alt", "Wallapop"), 9.3, "D"),
+            (_mk("b-alt", "Buhobike", 2), 9.2, "D"),
+            (_mk("sig-1", "Wallapop"), 9.0, "D"),
+            (_mk("sig-2", "Wallapop"), 8.9, "D"),
+            (_mk("sig-3", "Wallapop"), 8.8, "D"),
+        ]
+        ult = db.obtener_ultimo_analisis()
+        plan = seleccionar_diario_con_rotacion_semanal(ops, ultimo_analisis=ult, contexto_semana=ctx)
+        assert plan["rotacion_semanal_paso"] == 1
+        assert [x["item"][0].bici_id for x in plan["seleccionados"]] == ["sig-1", "sig-2", "sig-3"]
+
+        # JSON corrupto en ultimo_analisis tampoco debe lanzar excepción
+        plan_bad = seleccionar_diario_con_rotacion_semanal(
+            ops, ultimo_analisis={"estado_portales": {"__diario_rotacion__": {"salto": "bad"}}}, contexto_semana={}
+        )
+        assert plan_bad["rotacion_semanal_paso"] == 0
+    finally:
+        try:
+            if os.path.exists(ruta_db):
+                os.unlink(ruta_db)
+        except (PermissionError, OSError):
+            pass
+
+
 if __name__ == "__main__":
     import requests as _req
 
@@ -5434,4 +5524,5 @@ if __name__ == "__main__":
         test_s2_prestashop_accesorio_snapback_y_select()
         test_t3_ampliables_powermore_y_trail_ligeras()
         test_rotacion_semanal_consecutiva_3_ocasiones_y_retorno()
+        test_rotacion_semanal_regresiones_adversariales()
         print("Todas las pruebas pasaron (GREEN).")

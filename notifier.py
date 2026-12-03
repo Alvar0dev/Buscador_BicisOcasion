@@ -242,8 +242,8 @@ def formatear_mensaje(
         )
     elif rotacion_semanal_retorno:
         banner_repetido = (
-            f"🔁 *4.º día consecutivo sin cambios — vuelven los primeros puestos (#1)*\n"
-            f"💡 _Tras 3 ocasiones rotando por valoración, retomamos las mejores opciones de cada portal:_\n\n"
+            f"🔁 *Ciclo consecutivo completado sin cambios — vuelven los primeros puestos (#1)*\n"
+            f"💡 _Retomamos las mejores opciones de cada portal para reiniciar el ciclo por valoración:_\n\n"
         )
     elif aviso_top_repetido and es_rotacion_portal:
         banner_repetido = (
