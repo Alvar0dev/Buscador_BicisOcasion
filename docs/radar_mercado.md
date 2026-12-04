@@ -1,7 +1,7 @@
 # 📡 Radar de Mercado e-MTB de Ocasión
 
-> **Última actualización:** `2026-12-03 13:36:50` | **Criterio activo:** `XC / Downcountry <= 130 mm`, Talla `M`, `< 21.0 kg`  
-> **Total en seguimiento activo:** `17` unidades | **Permanencia media global:** `7.4 días`  
+> **Última actualización:** `2026-12-04 11:30:07` | **Criterio activo:** `XC / Downcountry <= 130 mm`, Talla `M`, `< 21.0 kg`  
+> **Total en seguimiento activo:** `17` unidades | **Permanencia media global:** `8.1 días`  
 > **Oportunidades con rebaja activa:** `0` unidades (Ahorro medio: `-0 €`) | **Zona de Vigilancia:** `4` unidades
 
 ---
@@ -10,19 +10,19 @@
 
 | Portal | Unidades | Cuota (%) | Días en Stock (medio) | Precio Medio | Ahorro Medio Rebajas |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Wallapop** | 12 | 70.6% | 6.8d | 2697 € | - (~64% vs PVP) |
-| **Bike Ocasión** | 2 | 11.8% | 5.5d | 2708 € | - (~47% vs PVP) |
-| **Buhobike** | 2 | 11.8% | 16.5d | 2599 € | - (~62% vs PVP) |
+| **Wallapop** | 12 | 70.6% | 7.5d | 2697 € | - (~64% vs PVP) |
+| **Bike Ocasión** | 2 | 11.8% | 6.0d | 2708 € | - (~47% vs PVP) |
+| **Buhobike** | 2 | 11.8% | 17.5d | 2599 € | - (~62% vs PVP) |
 | **Upway** | 1 | 5.9% | 0.0d | 2399 € | - (~64% vs PVP) |
 
 ## 🎯 2. Modelos Clave de e-MTB Ligera
 
 | Familia / Modelo | Unidades | Precio Mínimo | Precio Medio | Permanencia Media |
 | :--- | :---: | :---: | :---: | :---: |
-| **BH iLynx Race** | 7 | 2000 € | 2765 € | 7.7d |
-| **Wilier Urta Hybrid** | 1 | 2850 € | 2850 € | 1.0d |
-| **Orbea Rise** | 7 | 2200 € | 2639 € | 8.7d |
-| **BH iLynx** | 2 | 2299 € | 2349 € | 5.0d |
+| **BH iLynx Race** | 7 | 2000 € | 2765 € | 8.1d |
+| **Wilier Urta Hybrid** | 1 | 2850 € | 2850 € | 2.0d |
+| **Orbea Rise** | 7 | 2200 € | 2639 € | 9.6d |
+| **BH iLynx** | 2 | 2299 € | 2349 € | 5.5d |
 
 ## 📉 3. Oportunidades con Bajada de Precio Detectada
 
@@ -32,7 +32,7 @@ _Todavía no se han acumulado bajadas de precio respecto al registro inicial._
 
 | Bicicleta | Portal | Precio Actual | Días en Stock |
 | :--- | :---: | :---: | :---: |
-| [Orbea RiseH15 M-Bicicleta Manillar carbono](https://es.wallapop.com/item/orbea-rise-h15-m-bicicleta-electrica-1164153539) | Wallapop | **2950 €** | 10d |
+| [Orbea RiseH15 M-Bicicleta Manillar carbono](https://es.wallapop.com/item/orbea-rise-h15-m-bicicleta-electrica-1164153539) | Wallapop | **2950 €** | 11d |
 | [Bicicleta BH iLynx Race Carbon 8.4 LT XT t.M Reacondicionada](https://es.wallapop.com/item/bicicleta-bh-ilynx-race-carbon-8-4-lt-xt-t-m-reacondicionada-1325071464) | Wallapop | **3129 €** | 5d |
 | [Bicicleta BH iLynx Race Carbon 8.4 LT XT t.M Reacondicionada](https://es.wallapop.com/item/bicicleta-bh-ilynx-race-carbon-8-4-lt-xt-t-m-reacondicionada-1327417915) | Wallapop | **3129 €** | 6d |
-| [Bicicleta BH iLynx Race Carbon 8.4 LT XT t.M Reacondicionada](https://es.wallapop.com/item/bicicleta-bh-ilynx-race-carbon-8-4-lt-xt-t-m-reacondicionada-1329812391) | Wallapop | **3129 €** | 3d |
+| [Bicicleta BH iLynx Race Carbon 8.4 LT XT t.M Reacondicionada](https://es.wallapop.com/item/bicicleta-bh-ilynx-race-carbon-8-4-lt-xt-t-m-reacondicionada-1329812391) | Wallapop | **3129 €** | 4d |
