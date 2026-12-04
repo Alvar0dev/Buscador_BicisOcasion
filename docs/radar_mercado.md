@@ -1,6 +1,6 @@
 # 📡 Radar de Mercado e-MTB de Ocasión
 
-> **Última actualización:** `2026-12-04 11:30:07` | **Criterio activo:** `XC / Downcountry <= 130 mm`, Talla `M`, `< 21.0 kg`  
+> **Última actualización:** `2026-12-04 12:00:50` | **Criterio activo:** `XC / Downcountry <= 130 mm`, Talla `M`, `< 21.0 kg`  
 > **Total en seguimiento activo:** `17` unidades | **Permanencia media global:** `8.1 días`  
 > **Oportunidades con rebaja activa:** `0` unidades (Ahorro medio: `-0 €`) | **Zona de Vigilancia:** `4` unidades
 
