@@ -5558,6 +5558,72 @@ def test_todos_04dic_jarifa_karga_y_sanferbike_failover():
     assert det_sf.get("peso_kg") == 18.5
 
 
+def test_regresion_odd_04dic_edge_cases_jarifa_karga_y_stealth():
+    """S1/S2/S3/S4: bordes Jarifa2/Karga antes de enriquecer y failover aislado/fallo doble en Scraper/Enriquecedor."""
+    from unittest.mock import MagicMock, patch
+    from bs4 import BeautifulSoup
+    import config as cfg
+    import main as mn
+    from models import Bicicleta
+    from scraper_base import es_modelo_no_mtb_doble
+    from evaluator import es_full_power_o_pesada
+    from scrapers.sanferbike import SanferbikeScraper
+    from scrapers.bicimarket import BicimarketScraper
+    from scrapers.enriquecedor_web import _extraer_desde_ficha_sitio, _extraer_tallas_disponibles_ficha
+
+    # S1 + S2: bordes + preservacion de ligeras y corte temprano antes de enriquecer
+    assert es_modelo_no_mtb_doble("Focus Jarifa-2 6.8") is True
+    assert es_modelo_no_mtb_doble("Focus VAM² SL 8.7") is False
+    assert es_modelo_no_mtb_doble("Focus JAM² SL 9.9") is False
+    assert es_full_power_o_pesada(Bicicleta(sitio="Bicispasaje", bici_id="k1", titulo="wilier  karga comp", precio=3200.0, url="u"))[0] is True
+    assert es_full_power_o_pesada(Bicicleta(sitio="Bicispasaje", bici_id="u1", titulo="Wilier Urta Hybrid XT", precio=3200.0, url="u"))[0] is False
+
+    b_j = Bicicleta(sitio="Bicispasaje", bici_id="bp-jv", titulo="Focus Jarifa² 6.8", precio=3400.0, pvp_original=5500.0, url="https://www.bicispasaje.es/es/jv.html", talla="M", km=0, suspension_trasera="no", bateria_wh=625, garantia_anos=3)
+    b_k = Bicicleta(sitio="Bicispasaje", bici_id="bp-kv", titulo="Wilier Karga 2025", precio=3400.0, pvp_original=6500.0, url="https://www.bicispasaje.es/es/kv.html", talla="M", km=0, suspension_trasera="si", bateria_wh=720, garantia_anos=3)
+    with patch("main._scrapear_sitio", side_effect=lambda s: [b_j, b_k] if s.nombre == "Bicispasaje" else []), \
+         patch("main.enriquecer_y_valorar_bici") as m_enr:
+        mn._recolectar_oportunidades(db=MagicMock())
+    assert m_enr.call_count == 0
+
+    # S3: aislamiento entre instancias, fallo doble y _extraer_desde_ficha_sitio ante errores dobles
+    sitio_sf = next(s for s in cfg.SITIOS if s.nombre == "Sanferbike")
+    sitio_bm = next(s for s in cfg.SITIOS if s.nombre == "Bicimarket")
+    sf1, sf2 = SanferbikeScraper(sitio_sf), SanferbikeScraper(sitio_sf)
+    with patch("scraper_base.time.sleep"), \
+         patch("scraper_base.Fetcher.get", side_effect=TimeoutError("t")) as m_fg, \
+         patch("scraper_base.StealthyFetcher.fetch", return_value=MagicMock(status=200, html_content="<html>ok</html>")):
+        assert sf1.obtener_html("https://www.sanferbike.com/es/p1") == "<html>ok</html>"
+        assert sf1.obtener_html("https://www.sanferbike.com/es/p2") == "<html>ok</html>"
+        assert sf2.obtener_html("https://www.sanferbike.com/es/p1") == "<html>ok</html>"
+    assert sf1._usar_stealth_en_sesion is True and sf2._usar_stealth_en_sesion is True
+    assert m_fg.call_count == 2  # 1 intento en sf1 + 1 en sf2 (sf1 p2 salto directo)
+
+    sf3 = SanferbikeScraper(sitio_sf)
+    with patch("scraper_base.time.sleep"), \
+         patch("scraper_base.Fetcher.get", return_value=MagicMock(status=500, html_content="")), \
+         patch("scraper_base.StealthyFetcher.fetch", side_effect=RuntimeError("down")):
+        assert sf3.obtener_html("https://www.sanferbike.com/es/p3") is None
+    assert sf3._usar_stealth_en_sesion is False
+
+    bm = BicimarketScraper(sitio_bm)
+    with patch("scraper_base.time.sleep"), \
+         patch("scraper_base.Fetcher.get", return_value=MagicMock(status=403, html_content="")) as m_bm, \
+         patch("scraper_base.StealthyFetcher.fetch", return_value=MagicMock(status=200, html_content="<html>bm</html>")):
+        assert bm.obtener_html("https://www.bicimarket.com/es/1") == "<html>bm</html>"
+    assert m_bm.call_count == 1 and m_bm.call_args.kwargs["timeout"] == 15 and m_bm.call_args.kwargs["retries"] == 1
+
+    with patch("scrapers.enriquecedor_web._buscar_en_cache", return_value=None), \
+         patch("scrapers.enriquecedor_web.SCRAPLING_AVAILABLE", True), \
+         patch("scrapers.enriquecedor_web.Fetcher.get", side_effect=TimeoutError("t")) as m_ef, \
+         patch("scrapers.enriquecedor_web.StealthyFetcher.fetch", side_effect=RuntimeError("st")):
+        assert _extraer_desde_ficha_sitio("https://www.sanferbike.com/es/x.html", "Sanferbike", km_ya_conocido=True) == {}
+    assert m_ef.call_args.kwargs["timeout"] == 12 and m_ef.call_args.kwargs["retries"] == 1
+
+    # S4: variante PrestaShop sin espacio tras 'De'
+    soup_k = BeautifulSoup('<form id="add-to-cart-or-refresh"><div class="product-variants-item"><span class="control-label">Talla</span><ul><li><input type="radio" checked title="M (De1,70 m a 1,82 m)"><span>M (De1,70 m a 1,82 m)</span></li></ul></div></form>', "html.parser")
+    assert _extraer_tallas_disponibles_ficha(soup_k) == ("M", True)
+
+
 if __name__ == "__main__":
     import requests as _req
 
@@ -5628,4 +5694,5 @@ if __name__ == "__main__":
         test_rotacion_semanal_consecutiva_3_ocasiones_y_retorno()
         test_rotacion_semanal_regresiones_adversariales()
         test_todos_04dic_jarifa_karga_y_sanferbike_failover()
+        test_regresion_odd_04dic_edge_cases_jarifa_karga_y_stealth()
         print("Todas las pruebas pasaron (GREEN).")
