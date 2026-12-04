@@ -5456,6 +5456,108 @@ def test_rotacion_semanal_regresiones_adversariales():
             pass
 
 
+def test_todos_04dic_jarifa_karga_y_sanferbike_failover():
+    """TODOs 04/12: bloquea Focus Jarifa² y Wilier Karga antes de Gemini + failover rápido en Sanferbike."""
+    from bs4 import BeautifulSoup
+    from evaluator import (
+        es_full_power_o_pesada,
+        evaluar_chollo_sniper,
+        pasa_filtros_estrictos,
+        pasa_prefiltro_black_friday,
+        pasa_prefiltro_respaldo_black_friday,
+    )
+    from gemini_classifier import completar_con_catalogo
+    from scraper_base import es_modelo_no_mtb_doble
+    from scrapers.bicispasaje import BicispasajeScraper
+    from scrapers.enriquecedor_web import _extraer_desde_ficha_sitio
+    from scrapers.sanferbike import SanferbikeScraper
+
+    # 1. Focus Jarifa² (rígida/SUV trekking) bloqueada en scraper y evaluator
+    for tit_j, url_j in (
+        ("Bicicleta Focus Jarifa² 6.7 2026", "https://www.bicispasaje.es/es/montana/22756-focus-jarifa.html"),
+        ("Bicicleta Focus Jarifa² 6.7 X 2026", ""),
+        ("Bicicleta Focus Jarifa² 6.8 2024", ""),
+    ):
+        assert es_modelo_no_mtb_doble(tit_j, url_j) is True, f"Debió bloquear {tit_j}"
+
+    sc_bp = BicispasajeScraper(cfg.SITIOS[9])
+    html_bp_jarifa = """
+    <html><body>
+      <article class="product-miniature">
+        <h3 class="product-title"><a href="https://www.bicispasaje.es/es/montana/22756-jarifa.html">Bicicleta Focus Jarifa² 6.7 2026</a></h3>
+        <span class="price">2.999,00 €</span>
+      </article>
+    </body></html>
+    """
+    jarifa_cards = sc_bp._extraer_de_sopa(
+        BeautifulSoup(html_bp_jarifa, "html.parser"), "https://www.bicispasaje.es/es/395-montana"
+    )
+    assert len(jarifa_cards) == 1 and jarifa_cards[0].suspension_trasera == "no"
+    assert pasa_filtros_estrictos(jarifa_cards[0])[0] is False
+    assert pasa_prefiltro_black_friday(jarifa_cards[0])[0] is False
+    assert pasa_prefiltro_respaldo_black_friday(jarifa_cards[0])[0] is False
+    assert evaluar_chollo_sniper(jarifa_cards[0], nota=8.0)[0] is False
+
+    # 2. Wilier Karga Comp (Enduro 160 mm, ~23.5 kg, 720 Wh) bloqueada antes de Gemini + catálogo completo
+    b_karga = bici_prueba(
+        sitio="Bicispasaje",
+        bici_id="bp-karga",
+        titulo="Bicicleta Wilier Karga Comp 35 2023",
+        precio=3999.93,
+        pvp_original=6500.0,
+        km=0,
+        peso_kg=None,
+        bateria_wh=720,
+        motor=None,
+        modalidad=None,
+        recorrido_mm=None,
+        suspension_trasera="si",
+        garantia_anos=3,
+    )
+    assert es_full_power_o_pesada(b_karga)[0] is True
+    assert pasa_filtros_estrictos(b_karga, permitir_trail_respaldo=True)[0] is False
+    assert pasa_prefiltro_black_friday(b_karga)[0] is False
+    assert pasa_prefiltro_respaldo_black_friday(b_karga)[0] is False
+    assert evaluar_chollo_sniper(b_karga, nota=7.0)[0] is False
+    b_karga_cat = completar_con_catalogo(b_karga, aplicar_heuristica_peso=False)
+    assert b_karga_cat.peso_kg is not None and b_karga_cat.peso_kg >= 23.0
+    assert b_karga_cat.modalidad == "Enduro" and b_karga_cat.recorrido_mm == 160
+
+    # 3. Talla con "De" sin espacio (ej. MMR Kaizen 10: "M (De1,70 m a 1,82 m)")
+    assert cfg.normalizar_codigo_talla("M (De1,70 m a 1,82 m)") == "M"
+
+    # 4. Sanferbike failover rápido: 1 intento Fetcher timeout=12 retries=1 y conmuta sesión a StealthyFetcher
+    sc_sf = SanferbikeScraper(cfg.SITIOS[5])
+    assert sc_sf.timeout_fetcher == 12
+    assert sc_sf.reintentos_fetcher == 1
+    assert sc_sf.retries_fetcher == 1
+
+    with patch("scraper_base.time.sleep"), \
+         patch("scraper_base.Fetcher.get", side_effect=RuntimeError("curl 28 timeout")) as m_fg, \
+         patch("scraper_base.StealthyFetcher.fetch", return_value=MagicMock(status=200, html_content="<html>p1</html>")) as m_st:
+        h1 = sc_sf.obtener_html("https://www.sanferbike.com/es/bicis?page=1")
+        h2 = sc_sf.obtener_html("https://www.sanferbike.com/es/bicis?page=2")
+    assert h1 == "<html>p1</html>" and h2 == "<html>p1</html>"
+    assert m_fg.call_count == 1
+    assert m_fg.call_args.kwargs.get("timeout") == 12
+    assert m_fg.call_args.kwargs.get("retries") == 1
+    assert m_st.call_count == 2
+
+    # 5. Enriquecedor web: si Fetcher.get lanza timeout en Sanferbike, hace fallback a StealthyFetcher
+    html_sf_ficha = "<html><body><h1>Orbea Rise Test</h1><p>Talla M Peso 18,5 kg Batería 540 Wh</p></body></html>"
+    mem_sf = {}
+    with patch("scrapers.enriquecedor_web._buscar_en_cache", side_effect=lambda k: mem_sf.get(k)), \
+         patch("scrapers.enriquecedor_web._guardar_en_cache", side_effect=lambda k, v: mem_sf.__setitem__(k, v)), \
+         patch("scrapers.enriquecedor_web.SCRAPLING_AVAILABLE", True), \
+         patch("scrapers.enriquecedor_web.Fetcher.get", side_effect=TimeoutError("curl 28")) as m_ef, \
+         patch("scrapers.enriquecedor_web.StealthyFetcher.fetch", return_value=MagicMock(status=200, html_content=html_sf_ficha)) as m_es:
+        det_sf = _extraer_desde_ficha_sitio("https://www.sanferbike.com/es/rise-test.html", "Sanferbike", km_ya_conocido=True)
+    assert m_ef.call_count == 1 and m_es.call_count == 1
+    assert m_ef.call_args.kwargs.get("timeout") == 12
+    assert m_ef.call_args.kwargs.get("retries") == 1
+    assert det_sf.get("peso_kg") == 18.5
+
+
 if __name__ == "__main__":
     import requests as _req
 
@@ -5525,4 +5627,5 @@ if __name__ == "__main__":
         test_t3_ampliables_powermore_y_trail_ligeras()
         test_rotacion_semanal_consecutiva_3_ocasiones_y_retorno()
         test_rotacion_semanal_regresiones_adversariales()
+        test_todos_04dic_jarifa_karga_y_sanferbike_failover()
         print("Todas las pruebas pasaron (GREEN).")

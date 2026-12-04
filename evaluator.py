@@ -130,6 +130,8 @@ _PATRONES_MODELO_FULL_POWER_PESADA = (
     "olympia hekton",
     "olympia ex900",
     "olympia ex 900",
+    "wilier karga",
+    "karga comp",
     "megamo reason al",
     "megamo reason air",
     "megamo ryal",

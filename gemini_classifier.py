@@ -105,6 +105,16 @@ CATALOGO_EMTB = [
         "recorrido_mm": 150,
     },
     {
+        "patrones": ["wilier karga", "karga comp"],
+        "peso_kg": 23.5,
+        "bateria_wh_default": 720,
+        "motor": "Shimano EP801",
+        "cuadro_material": "Aluminio",
+        "suspension_trasera": "si",
+        "modalidad": "Enduro",
+        "recorrido_mm": 160,
+    },
+    {
         "patrones": ["megamo reason al"],
         "peso_kg": 22.0,
         "bateria_wh_default": 850,

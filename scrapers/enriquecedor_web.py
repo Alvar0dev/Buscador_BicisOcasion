@@ -940,7 +940,8 @@ def _extraer_desde_ficha_sitio(
             return dict(cache_hit) if cache_hit else detalle
         try:
             rotator = crear_proxy_rotator()
-            kwargs_fetcher = {"impersonate": "chrome120", "timeout": 30}
+            timeout_ficha = 12 if "sanferbike.com" in url_fetch.lower() else 15
+            kwargs_fetcher = {"impersonate": "chrome120", "timeout": timeout_ficha, "retries": 1}
             kwargs_stealth = {"headless": True, "solve_cloudflare": True, "timeout": 60}
             if rotator is not None:
                 kwargs_fetcher["proxy_rotator"] = rotator
@@ -950,8 +951,11 @@ def _extraer_desde_ficha_sitio(
             if es_buhobike:
                 page = StealthyFetcher.fetch(url_fetch, **kwargs_stealth)
             else:
-                page = Fetcher.get(url_fetch, **kwargs_fetcher)
-                if page.status != 200:
+                try:
+                    page = Fetcher.get(url_fetch, **kwargs_fetcher)
+                except Exception:
+                    page = None
+                if page is None or getattr(page, "status", None) != 200:
                     page = StealthyFetcher.fetch(url_fetch, **kwargs_stealth)
             if page.status != 200:
                 log.warning(f"[Enriquecedor] No se pudo abrir ficha {url_fetch} (status {page.status})")

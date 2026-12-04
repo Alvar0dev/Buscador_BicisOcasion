@@ -15,6 +15,8 @@ class SanferbikeScraper(PrestaShopBaseScraper):
     PREFIJO_ID: str = "sanferbike"
     MAX_PAGINAS: int = 4
     TECHO_CORTE_PRECIO: Optional[float] = 4200.0
+    timeout_fetcher: int = 12
+    reintentos_fetcher: int = 1
 
     def _inspeccionar_tallas_tarjeta(self, card) -> Tuple[bool, List[str]]:
         """Devuelve (tiene_bloque_tallas, tallas_con_stock) leyendo data-qty-* y attribute-not-in-stock."""

@@ -100,11 +100,15 @@ def crear_proxy_rotator(
 class BaseScraper(ABC):
     usar_stealth_directo: bool = False
     usar_requests_primero: bool = False
+    timeout_fetcher: int = 15
+    retries_fetcher: int = 1
+    reintentos_fetcher: int = 2
 
     def __init__(self, sitio: cfg.SitioObjetivo) -> None:
         self.sitio = sitio
         self._delay_ultimo_request: float = 0.0
         self._ultimo_status_http: Optional[int] = None
+        self._usar_stealth_en_sesion: bool = False
         self._proxy_rotator = crear_proxy_rotator()
         self._session_proxy = self._crear_sesion_con_proxy()
 
@@ -132,20 +136,30 @@ class BaseScraper(ABC):
                 time.sleep(delay - transcurrido)
         self._delay_ultimo_request = time.time()
 
-    def _obtener_con_fetcher(self, url: str, timeout: int = 30) -> Optional[str]:
+    def _obtener_con_fetcher(self, url: str, timeout: Optional[int] = None) -> Optional[str]:
         """Capa 1: Scrapling Fetcher con impersonacion de Chrome (TLS fingerprint + headers)."""
         if not SCRAPLING_AVAILABLE:
             return None
+        timeout_real = self.timeout_fetcher if timeout is None else timeout
         try:
             if self._session_proxy is not None:
                 # Usar sesión con proxy rotator
-                page = self._session_proxy.get(url, impersonate="chrome120", timeout=timeout)
+                page = self._session_proxy.get(url, impersonate="chrome120", timeout=timeout_real)
             elif self._proxy_rotator is not None:
                 page = Fetcher.get(
-                    url, impersonate="chrome120", timeout=timeout, proxy_rotator=self._proxy_rotator
+                    url,
+                    impersonate="chrome120",
+                    timeout=timeout_real,
+                    retries=self.retries_fetcher,
+                    proxy_rotator=self._proxy_rotator,
                 )
             else:
-                page = Fetcher.get(url, impersonate="chrome120", timeout=timeout)
+                page = Fetcher.get(
+                    url,
+                    impersonate="chrome120",
+                    timeout=timeout_real,
+                    retries=self.retries_fetcher,
+                )
             self._ultimo_status_http = page.status
             if page.status == 200:
                 return page.html_content
@@ -186,12 +200,12 @@ class BaseScraper(ABC):
             )
             return None
 
-    def obtener_html(self, url: str, reintentos: int = 2) -> Optional[str]:
+    def obtener_html(self, url: str, reintentos: Optional[int] = None) -> Optional[str]:
         """
         Descarga el HTML con capas de fallback usando Scrapling.
         Orden: (requests directo si usar_requests_primero) -> Fetcher (HTTP rapido) -> StealthyFetcher.
-        Si `usar_stealth_directo` es True o Fetcher recibe bloqueo 403/503 de Cloudflare,
-        salta directamente a StealthyFetcher sin malgastar reintentos HTTP.
+        Si `usar_stealth_directo` es True, `_usar_stealth_en_sesion` ya conmutó o Fetcher recibe
+        bloqueo 403/503, salta directamente a StealthyFetcher sin malgastar reintentos HTTP.
         Devuelve None si todas las capas fallan (S13).
         """
         self._espera_cortesa()
@@ -201,9 +215,12 @@ class BaseScraper(ABC):
             if html_req:
                 return html_req
 
-        if not self.usar_stealth_directo:
+        max_reintentos = self.reintentos_fetcher if reintentos is None else reintentos
+        fetcher_intentado = False
+        if not self.usar_stealth_directo and not self._usar_stealth_en_sesion:
+            fetcher_intentado = True
             # --- Capa 1: Fetcher (reintentos con backoff) ---
-            for intento in range(1, reintentos + 1):
+            for intento in range(1, max_reintentos + 1):
                 self._ultimo_status_http = None
                 html = self._obtener_con_fetcher(url)
                 if html:
@@ -214,17 +231,23 @@ class BaseScraper(ABC):
                         f"Saltando directamente a StealthyFetcher."
                     )
                     break
-                wait = 2 ** intento + random.uniform(0, 1)
-                log.warning(
-                    f"[{self.sitio.nombre}] Intento {intento}/{reintentos} (Fetcher) fallo para {url}. "
-                    f"Reintentando en {wait:.1f}s"
-                )
-                time.sleep(wait)
+                if intento < max_reintentos:
+                    wait = 2 ** intento + random.uniform(0, 1)
+                    log.warning(
+                        f"[{self.sitio.nombre}] Intento {intento}/{max_reintentos} (Fetcher) fallo para {url}. "
+                        f"Reintentando en {wait:.1f}s"
+                    )
+                    time.sleep(wait)
             self._espera_cortesa()
 
-        # --- Capa 2: StealthyFetcher (para Cloudflare agresivo / JS pesado) ---
+        # --- Capa 2: StealthyFetcher (para Cloudflare agresivo / JS pesado / failover) ---
         html = self._obtener_con_stealth(url)
         if html:
+            if fetcher_intentado and not self._usar_stealth_en_sesion:
+                self._usar_stealth_en_sesion = True
+                log.info(
+                    f"[{self.sitio.nombre}] Fetcher falló; activando StealthyFetcher directo para el resto de la sesión."
+                )
             return html
 
         log.error(
@@ -411,7 +434,7 @@ _PATRONES_NO_MTBD_COMUNES = (
     "carretera", "gravel", "gravelx", "urbana", "paseo",
     "trekking", "plegable", "rigida", "rígida", "hardtail",
     "infantil", "junior", "kids", "24\"", "24''", "rookie",
-    "gain", "e-sensium", "esensium", "keram", "marlin+", "denna", "goroc",
+    "gain", "e-sensium", "esensium", "keram", "marlin+", "denna", "goroc", "jarifa",
     "aspect", "scale", "talon", "ebig", "bignine", "alltrack",
     "reach ht", "reach-ht", "overvolt ht", "overvolt-ht",
 )
