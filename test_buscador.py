@@ -5706,6 +5706,104 @@ def test_higiene_odd_06dic_proxy_session_normalizacion_y_sin_env():
         test_regresion_nuevas_tiendas_bordes_y_ttl()
 
 
+def test_regresion_verifier_odd_06dic_sesion_proxy_bordes_y_aislamiento():
+    """S1/S2/S3: reutilización secuencial y lock FetcherSession, bordes NFD/espacios y aislamiento inter-portal."""
+    import concurrent.futures
+    import unicodedata
+    from bs4 import BeautifulSoup
+    import scrapling.engines.static as st_static
+    from evaluator import es_full_power_o_pesada
+    from models import Bicicleta
+    from scraper_base import BaseScraper, es_modelo_no_mtb_doble, normalizar_texto_busqueda
+    from scrapers.buhobike import BuhobikeScraper
+    from scrapers.mammoth import MammothScraper
+
+    class _DummyProxyScraper(BaseScraper):
+        timeout_fetcher = 11
+        retries_fetcher = 2
+        reintentos_fetcher = 1
+
+        def extraer_bicicletas(self):
+            return []
+
+    sitio_p = cfg.SitioObjetivo(nombre="DummyV", base_url="https://ejemplo.es", seccion_emtb="https://ejemplo.es/e")
+    proxies_orig = cfg.PROXY_LIST
+    try:
+        cfg.PROXY_LIST = ["http://u:p@127.0.0.1:8881", "http://u:p@127.0.0.1:8882"]
+        sc = _DummyProxyScraper(sitio_p)
+
+        # S1: Reutilización secuencial >= 2 llamadas, override timeout y limpieza de lock/sesión tras excepción
+        with patch.object(
+            st_static._SyncSessionLogic,
+            "get",
+            side_effect=[
+                MagicMock(status=200, html_content="<html>p1</html>"),
+                MagicMock(status=200, html_content="<html>p2</html>"),
+            ],
+        ) as m_get:
+            assert sc._obtener_con_fetcher("https://ejemplo.es/1") == "<html>p1</html>"
+            assert sc._obtener_con_fetcher("https://ejemplo.es/2", timeout=7) == "<html>p2</html>"
+        assert m_get.call_args_list[0].kwargs["timeout"] == 11
+        assert m_get.call_args_list[1].kwargs["timeout"] == 7
+        assert not sc._proxy_session_lock.locked()
+        assert sc._session_proxy._client is None and sc._session_proxy._is_alive is False
+
+        with patch.object(st_static._SyncSessionLogic, "get", side_effect=RuntimeError("proxy error")), \
+             patch("scraper_base.time.sleep"), \
+             patch("scraper_base.StealthyFetcher.fetch", return_value=MagicMock(status=200, html_content="<html>st</html>")) as m_st:
+            assert sc.obtener_html("https://ejemplo.es/err") == "<html>st</html>"
+        assert m_st.call_count == 1
+        assert not sc._proxy_session_lock.locked()
+        assert sc._session_proxy._client is None
+        sc._usar_stealth_en_sesion = False
+
+        with patch.object(st_static._SyncSessionLogic, "get", return_value=MagicMock(status=200, html_content="<html>thr</html>")):
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+                res = [f.result() for f in [ex.submit(sc._obtener_con_fetcher, f"https://ejemplo.es/t{i}") for i in range(4)]]
+        assert res == ["<html>thr</html>"] * 4
+    finally:
+        cfg.PROXY_LIST = proxies_orig
+
+    # S2: NFD, NBSP, saltos de línea y preservación de excepciones ligeras con espacios múltiples
+    assert normalizar_texto_busqueda(None) == ""
+    assert normalizar_texto_busqueda("Orbea\u00a0Rise\n\tLT") == "orbea rise lt"
+    assert normalizar_texto_busqueda(unicodedata.normalize("NFD", "  Focus   Járifa²   6.8  ")) == "focus jarifa2 6.8"
+    assert es_modelo_no_mtb_doble(unicodedata.normalize("NFD", "Bicicleta rígida")) is True
+    assert es_full_power_o_pesada(Bicicleta(sitio="T", bici_id="1", titulo="Orbea \n Rise  LT H10", precio=3000.0, url="u"))[0] is True
+    assert es_full_power_o_pesada(Bicicleta(sitio="T", bici_id="2", titulo="Amflow   PL  Carbon", motor="DJI Avinox", precio=3000.0, url="u"))[0] is False
+    assert es_full_power_o_pesada(Bicicleta(sitio="T", bici_id="3", titulo="Focus  JAM²   SL  8.8", motor="Bosch Performance Line CX", precio=3000.0, url="u"))[0] is False
+
+    # S3: Aislamiento inter-portal (tokens Mammoth/Buhobike no filtran en es_modelo_no_mtb_doble) y variantes Powerfly
+    for tit, url in (
+        ("Orbea Rise con alma XC", ""),
+        ("Orbea Rise H30 Garantia 1 año", ""),
+        ("Trek Marlin 6", ""),
+        ("Orbea Urrun 30", ""),
+        ("Specialized Turbo Tero 4.0", ""),
+        ("Orbea Rise H30", "https://www.buhobike.com/es/garantia-1-ao/rise"),
+    ):
+        assert es_modelo_no_mtb_doble(tit, url) is False
+
+    bh_s = BuhobikeScraper(next(s for s in cfg.SITIOS if s.nombre == "Buhobike"))
+    soup_bh = BeautifulSoup(
+        '<article class="product-miniature" data-id-product="20"><h2 class="product-title"><a href="/es/gar">Orbea Rise H30 Garantía  1  año</a></h2><span class="price">2.499,00 €</span></article>'
+        '<article class="product-miniature" data-id-product="21"><h2 class="product-title"><a href="/es/pf4">Trek Powerfly 4</a></h2><span class="price">2.499,00 €</span></article>'
+        '<article class="product-miniature" data-id-product="22"><h2 class="product-title"><a href="/es/pffs">Trek Powerfly FS 4</a></h2><span class="price">2.499,00 €</span></article>',
+        "html.parser",
+    )
+    bh_res = {b.bici_id: b.suspension_trasera for b in bh_s._extraer_de_sopa(soup_bh, url_listado="/3230-electricas-trail-dobles")}
+    assert bh_res == {"20": "no", "21": "no", "22": "si"}
+
+    mm_s = MammothScraper(next(s for s in cfg.SITIOS if s.nombre == "Mammoth"))
+    soup_mm = BeautifulSoup(
+        '<div class="card-content"><a href="/p-1"></a><span class="card-product-name">Trek Powerfly+ 4</span><div class="card-product-price"><span class="price is__full">2.499,00 €</span></div></div>'
+        '<div class="card-content"><a href="/p-2"></a><span class="card-product-name">Trek Powerfly FS 4</span><div class="card-product-price"><span class="price is__full">2.499,00 €</span></div></div>',
+        "html.parser",
+    )
+    mm_res = {b.bici_id: (b.suspension_trasera, b.modalidad) for b in mm_s._extraer_de_sopa(soup_mm, url_listado="/bicicletas-electricas-mtb-dobles-rally-xc/c-3104")}
+    assert mm_res == {"mammoth-1": ("no", None), "mammoth-2": ("si", "XC / Downcountry")}
+
+
 if __name__ == "__main__":
     import requests as _req
 
@@ -5778,4 +5876,5 @@ if __name__ == "__main__":
         test_todos_04dic_jarifa_karga_y_sanferbike_failover()
         test_regresion_odd_04dic_edge_cases_jarifa_karga_y_stealth()
         test_higiene_odd_06dic_proxy_session_normalizacion_y_sin_env()
+        test_regresion_verifier_odd_06dic_sesion_proxy_bordes_y_aislamiento()
         print("Todas las pruebas pasaron (GREEN).")
