@@ -13,9 +13,11 @@ los scrapers existentes sigan funcionando sin cambios. Internamente ahora usa Sc
 """
 
 import time
+import threading
 import random
 import logging
 import re
+import unicodedata
 from abc import ABC, abstractmethod
 from typing import List, Optional
 from urllib.parse import urljoin
@@ -110,6 +112,7 @@ class BaseScraper(ABC):
         self._ultimo_status_http: Optional[int] = None
         self._usar_stealth_en_sesion: bool = False
         self._proxy_rotator = crear_proxy_rotator()
+        self._proxy_session_lock = threading.Lock()
         self._session_proxy = self._crear_sesion_con_proxy()
 
     def _crear_sesion_con_proxy(self):
@@ -120,7 +123,12 @@ class BaseScraper(ABC):
         if not SCRAPLING_AVAILABLE or not self._proxy_rotator:
             return None
         try:
-            return FetcherSession(proxy_rotator=self._proxy_rotator)
+            return FetcherSession(
+                impersonate="chrome120",
+                timeout=self.timeout_fetcher,
+                retries=self.retries_fetcher,
+                proxy_rotator=self._proxy_rotator,
+            )
         except Exception as e:
             log.warning(
                 f"[{self.sitio.nombre}] No se pudo crear sesión con proxy: {e}"
@@ -143,8 +151,23 @@ class BaseScraper(ABC):
         timeout_real = self.timeout_fetcher if timeout is None else timeout
         try:
             if self._session_proxy is not None:
-                # Usar sesión con proxy rotator
-                page = self._session_proxy.get(url, impersonate="chrome120", timeout=timeout_real)
+                # Usar sesión con proxy rotator (soporta contexto FetcherSession y mocks .get)
+                if hasattr(self._session_proxy, "get"):
+                    page = self._session_proxy.get(
+                        url,
+                        impersonate="chrome120",
+                        timeout=timeout_real,
+                        retries=self.retries_fetcher,
+                    )
+                else:
+                    with self._proxy_session_lock:
+                        with self._session_proxy as sesion:
+                            page = sesion.get(
+                                url,
+                                impersonate="chrome120",
+                                timeout=timeout_real,
+                                retries=self.retries_fetcher,
+                            )
             elif self._proxy_rotator is not None:
                 page = Fetcher.get(
                     url,
@@ -456,9 +479,18 @@ def parsear_precio_euro(texto: Optional[str]) -> float:
         return 0.0
 
 
+def normalizar_texto_busqueda(texto: Optional[str]) -> str:
+    """Normaliza a minúsculas, ²->2, sin diacríticos y con espacios simples colapsados."""
+    if not texto:
+        return ""
+    nfkd = unicodedata.normalize("NFKD", texto.replace("²", "2"))
+    sin_tildes = "".join(c for c in nfkd if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", sin_tildes).strip().lower()
+
+
 def es_modelo_no_mtb_doble(titulo: str, url: str = "") -> bool:
     """Detecta bicicletas rígidas, carretera, gravel, urbanas, SUV o infantiles."""
-    txt = f"{titulo} {url}".lower()
+    txt = normalizar_texto_busqueda(f"{titulo} {url}")
     return (
         any(k in txt for k in _PATRONES_NO_MTBD_COMUNES)
         or bool(re.search(r"\bsuv\b", txt))

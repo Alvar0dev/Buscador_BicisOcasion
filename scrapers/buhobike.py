@@ -10,9 +10,15 @@ Categorías objetivo:
 from typing import List, Optional, Set
 from bs4 import BeautifulSoup
 from models import Bicicleta
-from scraper_base import BaseScraper
+from scraper_base import BaseScraper, es_modelo_no_mtb_doble, normalizar_texto_busqueda
 import config as cfg
 import re
+
+_PATRONES_NO_MTBD_BUHOBIKE = (
+    "montaa-rgidas",
+    "garantia-1-ao",
+    "garantia 1 ano",
+)
 
 
 class BuhobikeScraper(BaseScraper):
@@ -124,16 +130,9 @@ class BuhobikeScraper(BaseScraper):
                 sku = sku_el.get("content", "") if sku_el else ""
                 km = self._extraer_km_tarjeta(sku, url, url_listado)
 
-                es_no_mtb_doble = any(
-                    k in url.lower() or k in titulo.lower()
-                    for k in [
-                        "carretera", "gravel", "gravelx", "urbana", "paseo",
-                        "trekking", "plegable", "rigida", "rígida", "montaa-rgidas",
-                        "gain", "e-sensium", "esensium", "keram", "marlin+",
-                        "aspect", "scale", "talon", "ebig", "bignine", "alltrack",
-                        "reach ht", "reach-ht", "overvolt ht", "overvolt-ht",
-                        "garantia-1-ao", "garantia 1 año",
-                    ]
+                texto_no_mtb = normalizar_texto_busqueda(f"{titulo} {url}")
+                es_no_mtb_doble = es_modelo_no_mtb_doble(titulo, url) or any(
+                    k in texto_no_mtb for k in _PATRONES_NO_MTBD_BUHOBIKE
                 )
                 es_doble = not es_no_mtb_doble and (
                     "trail-dobles" in url.lower()

@@ -9,6 +9,7 @@ Solo las que obtengan >= 8.0 se guardan y notifican (S8).
 import re
 from typing import Tuple, List, Optional
 from models import Bicicleta
+from scraper_base import normalizar_texto_busqueda
 import config as cfg
 
 TECHO_NOTA_BH: float = 8.5
@@ -217,8 +218,8 @@ def es_full_power_o_pesada(bici: Bicicleta) -> Tuple[bool, str]:
     Polini/Bafang 720 Wh, Orbea Rise LT Aluminio 630 Wh, motores Bosch CX/Brose/Yamaha/Polini/Bafang),
     evitando que entren en las búsquedas de e-MTB ligeras (< 21 kg).
     """
-    titulo = (bici.titulo or "").lower().replace("²", "2")
-    motor = (bici.motor or "").lower()
+    titulo = normalizar_texto_busqueda(bici.titulo)
+    motor = normalizar_texto_busqueda(bici.motor)
 
     # Excepciones ligeras verificadas (< 21 kg reales)
     es_excepcion_ultra_ligera = (

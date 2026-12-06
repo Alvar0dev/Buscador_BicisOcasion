@@ -14,7 +14,17 @@ from typing import List, Optional, Set
 from bs4 import BeautifulSoup
 import config as cfg
 from models import Bicicleta
-from scraper_base import BaseScraper
+from scraper_base import BaseScraper, es_modelo_no_mtb_doble, normalizar_texto_busqueda
+
+_PATRONES_NO_MTBD_MAMMOTH = (
+    "marlin",
+    "urrun",
+    "tempt",
+    "lurra",
+    "tero ",
+    "fathom",
+    "alma",
+)
 
 
 class MammothScraper(BaseScraper):
@@ -140,17 +150,10 @@ class MammothScraper(BaseScraper):
                 talla = self._extraer_talla_disponible(card)
                 ano = self._extraer_ano_texto(titulo)
 
-                texto_bici = f"{titulo} {href}".lower()
+                texto_bici = normalizar_texto_busqueda(f"{titulo} {href}")
                 es_rigida = (
-                    any(
-                        k in texto_bici
-                        for k in [
-                            "marlin", "urrun", "tempt", "lurra",
-                            "tero ", "rigida", "rígida", "hardtail",
-                            "aspect", "scale", "talon", "fathom",
-                            "alma", "ebig", "bignine", "alltrack",
-                        ]
-                    )
+                    es_modelo_no_mtb_doble(titulo, href)
+                    or any(k in texto_bici for k in _PATRONES_NO_MTBD_MAMMOTH)
                     or ("powerfly" in texto_bici and "fs" not in texto_bici)
                 )
 

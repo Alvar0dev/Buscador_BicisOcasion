@@ -991,7 +991,9 @@ def test_radar_mercado_metricas_enriquecidas_y_heartbeat():
         assert "64" in msg_hb
         assert "🟢 Runner operativo" in msg_hb
 
-        with patch("requests.post") as mock_post:
+        with patch.object(cfg, "TELEGRAM_BOT_TOKEN", "999999:TEST_RADAR_TOKEN"), \
+             patch.object(cfg, "TELEGRAM_CHAT_ID", "123456"), \
+             patch("requests.post") as mock_post:
             mock_resp = MagicMock()
             mock_resp.status_code = 200
             mock_post.return_value = mock_resp
@@ -3091,7 +3093,8 @@ def test_black_friday_siempre_top3_omitiendo_ya_mostradas():
         try:
             db8 = BaseDatos(ruta=ruta8)
             env_top8 = []
-            with patch("main.enviar_informe_respaldo_black_friday", side_effect=lambda items, **kw: env_top8.append(([x[0].bici_id for x in items], [x[0].precio for x in items])) or True):
+            with patch.object(cfg, "TELEGRAM_BOT_TOKEN_BLACK_FRIDAY", "999999:TEST_BF_TOKEN"), \
+                 patch("main.enviar_informe_respaldo_black_friday", side_effect=lambda items, **kw: env_top8.append(([x[0].bici_id for x in items], [x[0].precio for x in items])) or True):
                 _despachar_alertas_black_friday(
                     db8, [], forzar_envio=False,
                     bf_respaldo_pool=[(b_h30_caro, 25.0, 6.5, "resp"), (b_h30_barato, 25.6, 6.5, "resp")],
@@ -3591,7 +3594,8 @@ def test_regresion_nuevas_tiendas_bordes_y_ttl():
         assert [x[0].bici_id for x in tel["black_friday_pool"]] == ["sf-xc"]
         assert [x[0].bici_id for x in tel["black_friday_respaldo_pool"]] == ["fb-resp"]
         sent = []
-        with patch("main.enviar_black_friday", side_effect=lambda **kw: sent.append(kw["bici"].bici_id) or True), \
+        with patch.object(cfg, "TELEGRAM_BOT_TOKEN_BLACK_FRIDAY", "999999:TEST_BF_TOKEN"), \
+             patch("main.enviar_black_friday", side_effect=lambda **kw: sent.append(kw["bici"].bici_id) or True), \
              patch("main.enviar_informe_respaldo_black_friday", side_effect=lambda items, **kw: sent.extend([x[0].bici_id for x in items]) or True):
             _despachar_alertas_black_friday(db, tel["black_friday_pool"], forzar_envio=True, bf_respaldo_pool=tel["black_friday_respaldo_pool"], bf_suplemento_pool=tel["black_friday_suplemento_pool"])
         assert sent == ["sf-xc", "fb-resp"]
@@ -5624,6 +5628,84 @@ def test_regresion_odd_04dic_edge_cases_jarifa_karga_y_stealth():
     assert _extraer_tallas_disponibles_ficha(soup_k) == ("M", True)
 
 
+def test_higiene_odd_06dic_proxy_session_normalizacion_y_sin_env():
+    """TODO #3 (06/12): FetcherSession con proxy, normalizacion tildes/espacios, unificacion Buhobike/Mammoth y suite sin .env."""
+    from bs4 import BeautifulSoup
+    from evaluator import es_full_power_o_pesada
+    from models import Bicicleta
+    from scraper_base import BaseScraper, es_modelo_no_mtb_doble, normalizar_texto_busqueda
+    from scrapers.buhobike import BuhobikeScraper
+    from scrapers.mammoth import MammothScraper
+    import scrapling.engines.static as st_static
+
+    # 1. normalizar_texto_busqueda: minúsculas, ²->2, tildes y espacios colapsados
+    assert normalizar_texto_busqueda("  Focus   Járifa²   6.8  ") == "focus jarifa2 6.8"
+    assert es_modelo_no_mtb_doble("Focus  Járifa²  6.8") is True
+    assert es_modelo_no_mtb_doble("Focus  VAM²   SL  8.7") is False
+    assert es_full_power_o_pesada(Bicicleta(sitio="Sanferbike", bici_id="k2", titulo="Wilier   Karga   2025", precio=3400.0, url="u"))[0] is True
+    assert es_full_power_o_pesada(Bicicleta(sitio="Sanferbike", bici_id="lt2", titulo="Orbea  Rise  LT  H10", precio=3400.0, url="u"))[0] is True
+    assert es_full_power_o_pesada(Bicicleta(sitio="Sanferbike", bici_id="jsl", titulo="Focus  JAM²   SL  8.8", precio=3400.0, url="u"))[0] is False
+
+    # 2. FetcherSession con PROXY_LIST: usa context manager (__enter__) sin lanzar AttributeError .get
+    class _DummyProxyScraper(BaseScraper):
+        timeout_fetcher = 11
+        retries_fetcher = 1
+        def extraer_bicicletas(self):
+            return []
+
+    sitio_p = cfg.SitioObjetivo(nombre="DummyProxy", base_url="https://ejemplo.es", seccion_emtb="https://ejemplo.es/e")
+    proxies_orig = cfg.PROXY_LIST
+    try:
+        cfg.PROXY_LIST = ["http://user:pass@127.0.0.1:8888"]
+        sc_p = _DummyProxyScraper(sitio_p)
+        assert sc_p._session_proxy is not None
+        with patch.object(st_static._SyncSessionLogic, "get", return_value=MagicMock(status=200, html_content="<html>proxy_ok</html>")) as m_sget, \
+             patch("scraper_base.StealthyFetcher.fetch") as m_st:
+            html_p = sc_p._obtener_con_fetcher("https://ejemplo.es/test")
+        assert html_p == "<html>proxy_ok</html>"
+        assert m_sget.call_count == 1
+        assert m_sget.call_args.kwargs.get("timeout") == 11
+        assert m_sget.call_args.kwargs.get("retries") == 1
+        assert m_st.call_count == 0
+    finally:
+        cfg.PROXY_LIST = proxies_orig
+
+    # 3. Unificación Buhobike y Mammoth con es_modelo_no_mtb_doble + excepciones locales preservadas
+    bh_s = BuhobikeScraper(next(s for s in cfg.SITIOS if s.nombre == "Buhobike"))
+    soup_bh = BeautifulSoup(
+        '<article class="product-miniature" data-id-product="10"><h2 class="product-title"><a href="/es/jarifa-68">Focus Járifa² 6.8</a></h2><span class="price">2.499,00 €</span></article>'
+        '<article class="product-miniature" data-id-product="11"><h2 class="product-title"><a href="/es/rise-garantia">Orbea Rise H30 Garantia 1 año</a></h2><span class="price">2.599,00 €</span></article>'
+        '<article class="product-miniature" data-id-product="12"><h2 class="product-title"><a href="/es/electricas-trail-dobles/ilynx-86">BH iLynx Race 8.6</a></h2><span class="price">3.199,00 €</span></article>',
+        "html.parser",
+    )
+    bh_res = {b.bici_id: b for b in bh_s._extraer_de_sopa(soup_bh, url_listado="/3230-electricas-trail-dobles")}
+    assert bh_res["10"].suspension_trasera == "no"
+    assert bh_res["11"].suspension_trasera == "no"
+    assert bh_res["12"].suspension_trasera == "si"
+
+    mm_s = MammothScraper(next(s for s in cfg.SITIOS if s.nombre == "Mammoth"))
+    soup_mm = BeautifulSoup(
+        '<div class="card-content"><a href="/p-1"></a><span class="card-product-name">Focus Jarifa² 6.8</span><div class="card-product-price"><span class="price is__full">2.499,00 €</span></div></div>'
+        '<div class="card-content"><a href="/p-2"></a><span class="card-product-name">Orbea Alma M30</span><div class="card-product-price"><span class="price is__full">2.399,00 €</span></div></div>'
+        '<div class="card-content"><a href="/p-3"></a><span class="card-product-name">Scott Lumen 910</span><div class="card-product-price"><span class="price is__full">3.499,00 €</span></div></div>',
+        "html.parser",
+    )
+    mm_res = {b.bici_id: b for b in mm_s._extraer_de_sopa(soup_mm, url_listado="/bicicletas-electricas-mtb-dobles-rally-xc/c-3104")}
+    assert mm_res["mammoth-1"].suspension_trasera == "no" and mm_res["mammoth-1"].modalidad is None
+    assert mm_res["mammoth-2"].suspension_trasera == "no" and mm_res["mammoth-2"].modalidad is None
+    assert mm_res["mammoth-3"].suspension_trasera == "si" and mm_res["mammoth-3"].modalidad == "XC / Downcountry"
+
+    # 4. Resiliencia de la suite cuando faltan variables .env de Telegram
+    with patch.object(cfg, "TELEGRAM_BOT_TOKEN", ""), \
+         patch.object(cfg, "TELEGRAM_CHAT_ID", ""), \
+         patch.object(cfg, "TELEGRAM_BOT_TOKEN_BLACK_FRIDAY", ""), \
+         patch.object(cfg, "TELEGRAM_CHAT_ID_BLACK_FRIDAY", ""), \
+         patch("requests.post", return_value=MagicMock(status_code=200)):
+        test_radar_mercado_metricas_enriquecidas_y_heartbeat()
+        test_black_friday_siempre_top3_omitiendo_ya_mostradas()
+        test_regresion_nuevas_tiendas_bordes_y_ttl()
+
+
 if __name__ == "__main__":
     import requests as _req
 
@@ -5695,4 +5777,5 @@ if __name__ == "__main__":
         test_rotacion_semanal_regresiones_adversariales()
         test_todos_04dic_jarifa_karga_y_sanferbike_failover()
         test_regresion_odd_04dic_edge_cases_jarifa_karga_y_stealth()
+        test_higiene_odd_06dic_proxy_session_normalizacion_y_sin_env()
         print("Todas las pruebas pasaron (GREEN).")
