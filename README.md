@@ -22,7 +22,7 @@ Cuando encuentra bicicletas aptas tras superar los filtros estrictos, las audita
 - [Próximos pasos y Roadmap](#próximos-pasos-y-roadmap)
 - [Por qué se ha construido así (Arquitectura e Ingeniería de Decisiones)](#por-qué-se-ha-construido-así-arquitectura-e-ingeniería-de-decisiones)
 - [Proceso de desarrollo y dificultades encontradas](#proceso-de-desarrollo-y-dificultades-encontradas)
-- [Estado actual y TODOs para mañana](#estado-actual-y-todos-para-mañana-07122026)
+- [Estado actual y TODOs para mañana](#estado-actual-y-todos-para-mañana-10122026)
 - [Modo Caza Black Friday & Cyber Monday (`--modo-caza`)](#26-modo-caza-black-friday--cyber-monday---modo-caza-2611)
 - [Auditoría Black Friday y Bloqueo Modelos 2026/2027 (`27/11`)](#27-auditoría-black-friday-en-vivo-y-bloqueo-de-modelos-20262027-2711)
 - [Stock Real PrestaShop Color y Talla M (`28/11`)](#28-stock-real-prestashop-color-y-talla-m-y-botón-add-to-cart-2811)
@@ -31,6 +31,7 @@ Cuando encuentra bicicletas aptas tras superar los filtros estrictos, las audita
 - [Rotación semanal consecutiva hasta 3 ocasiones en Diario (`03/12`)](#31-rotación-semanal-consecutiva-hasta-3-ocasiones-en-diario-y-retorno-0312)
 - [Bloqueo Jarifa2, Wilier Karga, failover Sanferbike, Ocasión 2/3 y Retorno #1 (`04/12`)](#32-bloqueo-jarifa2-wilier-karga-failover-sanferbike-ocasión-23-y-retorno-1-0412)
 - [Auditoría 05-06/12, sesión proxy, normalización y unificación no-MTB (`06/12`)](#33-auditoría-05-0612-sesión-proxy-normalización-y-unificación-no-mtb-0612)
+- [Desinstalación de automatización en Windows y cierre operativo (`09/12`)](#34-desinstalación-de-automatización-en-windows-y-cierre-operativo-0912)
 - [Licencia](#licencia)
 
 ---
@@ -52,7 +53,7 @@ Este script rastrea diariamente las secciones de e-MTB doble suspensión de port
 
 Para cada bicicleta encontrada aplica una serie de filtros estrictos y, si pasa, le asigna una **Nota de Oportunidad del 0 al 10**. Solo las bicicletas con nota **≥ 8.0** se guardan en una base de datos local SQLite y se envían por Telegram para evitar alertas duplicadas (salvo que bajen de precio).
 
-La ejecución automática en Windows Task Scheduler (`BuscadorBiciOcasion`) está programada todos los días a las **12:00** (`python main.py --once`), mientras que el modo demonio integrado (`python main.py` con `schedule`) utiliza `config.HORA_EJECUCION` (**12:30**).
+La ejecución automática en Windows Task Scheduler (`BuscadorBiciOcasion`) estuvo programada todos los días a las **12:00** (`python main.py --once`) hasta su desinstalación el `09/12/2026` tras completarse la compra de la bicicleta, mientras que el modo demonio integrado (`python main.py` con `schedule`) utiliza `config.HORA_EJECUCION` (**12:30**).
 
 ---
 
@@ -217,7 +218,7 @@ Kilometraje: Km moderados (10152 km): +1.5 | Calidad-precio: cuadro carbono: +1.
 
 El script soporta dos modos de automatización:
 
-- **Programador de tareas de Windows / `cron` (recomendado, en producción)**: ejecuta `python main.py --once` diariamente a las **12:00** con despertar automático (`WakeToRun: True` en `BuscadorBiciOcasion`, ver [CRON.md](CRON.md)).
+- **Programador de tareas de Windows / `cron` (recomendado en operación; desregistrada en Windows el `09/12/2026`)**: ejecuta `python main.py --once` diariamente a las **12:00** con despertar automático (`WakeToRun: True` en `BuscadorBiciOcasion`, ver [CRON.md](CRON.md)).
 - **Modo Caza Black Friday & Cyber Monday (`python main.py --once --modo-caza`)**: barrido intensivo cada **2 horas** (tarea paralela `BuscadorBiciOcasion_BlackFriday`, ver [CRON.md](CRON.md)) con caché de fichas a **45 min**, invalidación por variación de `pvp_original`/`cache_precio`, lock atómico `cache/buscador.lock` (15 min stale timeout), silenciado anti-spam cuando no hay novedades reales y detector transversal **Sniper** con timbre sonoro para chollos excepcionales (relegando BH ordinaria a 2.º plano salvo excepciones irrechazables).
 - **Bucle `schedule` integrado (`python main.py`)**: queda residente y dispara la búsqueda todos los días a las **12:30** (`config.HORA_EJECUCION`).
 
@@ -790,6 +791,21 @@ El sistema no es un simple scraper de precios: está diseñado como un **embudo 
     * `BuhobikeScraper` y `MammothScraper` delegan los patrones compartidos en `es_modelo_no_mtb_doble()`, manteniendo aislados sus tokens específicos (`montaa-rgidas`, `garantia-1-ao`, `garantia 1 ano` en Buhobike; `marlin`, `urrun`, `tempt`, `lurra`, `tero `, `fathom`, `alma` en Mammoth) para evitar falsos positivos en Wallapop (ej. `"alma"`).
   * **Tests independientes de `.env` y verificación ODD (`test_buscador.py`)**: añadidas inyecciones mock de tokens Telegram en `test_radar_mercado_metricas_enriquecidas_y_heartbeat`, `test_black_friday_siempre_top3_omitiendo_ya_mostradas` y `test_regresion_nuevas_tiendas_bordes_y_ttl`, más `test_higiene_odd_06dic_proxy_session_normalizacion_y_sin_env()` y `test_regresion_verifier_odd_06dic_sesion_proxy_bordes_y_aislamiento()`, verificando ODD (`368a76e..026d92b`) con `MET` en `S1`–`S4` (`0` bloqueantes) y salida `GREEN` en copia limpia `git archive` sin `.env`.
 
+### 34. Desinstalación de automatización en Windows y cierre operativo (`09/12`)
+* **Por qué**:
+  1. Tras encontrar y adquirir la bicicleta buscada, el usuario solicitó detener y desinstalar de Windows todos los buscadores automáticos activos antes del disparo diario de las `12:00` (`09/12/2026`), sin dejar tareas programadas, procesos residentes ni navegadores headless instalados en el sistema.
+  2. Se planteó un único dilema irreversible: eliminar únicamente la automatización y el entorno de scraping en Windows conservando el repositorio, frente a borrar también la carpeta local del proyecto y el intérprete `Python 3.15.2`. Dado que el árbol local conservaba **3 commits sin subir a `origin/main`** (`026d92b`, `0398c0f`, `1d316f3`), actualización pendiente de `docs/radar_mercado.md` (`07/12`), credenciales en `.env` y las bases SQLite históricas, se acordó la **desinstalación limpia del runtime Windows manteniendo intacto el repositorio**.
+* **Auditoría del tramo final (`07/12` – `09/12`) y cómo se construyó la retirada**:
+  * **Cierre de `EXEC 59` (`07/12 12:01:09`, `64.7s`, `10/10` portales)**: el último cron diario exitoso extrajo **`1.282` anuncios** (`Wallapop` `515`, `Bike Ocasión` `179`, `Mammoth` `151`, `Buhobike` `111`, `Fabregues` `96`, `Sanferbike` `72`, `Bicimarket` `57`, `Bicispasaje` `44`, `Escapa` `35`, `Upway` `22`), analizó **`49` candidatas pre-filtradas** (`14` extra de respaldo) sobre **`10` aptas** en Diario y avanzó limpiamente a **`Ocasión 2/3` (`salto = 2`)** enviando `Orbea Rise H30` (`4.5/10`), `Orbea RiseH15` (`3.0/10`) y `E-biker BH carbono` (`5.0/10`), además de rotar Beast (`offset: 2`) y actualizar [docs/radar_mercado.md](docs/radar_mercado.md) (`19` unidades activas, `8.9 días` de permanencia media, `Orbea RiseH15` con `14 días`).
+  * **Interrupción del `08/12 17:47:27` y lock huérfano**: una corrida iniciada el `08/12` terminó de forma abrupta tras extraer `Bike Ocasión` pág. 2 (`LastTaskResult: 3221225786` / `0xC000013A`), dejando escrito `cache/buscador.lock` (`PID 22084`).
+  * **Auditoría integral del equipo (`09/12 11:10`)**: se inspeccionaron todas las tareas de Windows Task Scheduler, carpetas `Startup`, claves de registro `Run`/`RunOnce`/`StartupApproved`, servicios `Win32_Service`, procesos activos `Win32_Process`, WSL (`docker-desktop` detenido) y proyectos hermanos del workspace (`SearchJob`, `LearnHarness`, etc.). Se confirmó que **solo `\BuscadorBiciOcasion` estaba activo** (`WakeToRun: True`, `StartWhenAvailable: True`, próxima ejecución `09/12/2026 12:00:00`), mientras `BuscadorBiciOcasion_BlackFriday` ya había sido desregistrada el `01/12` y los proyectos hermanos solo importan librería estándar (`stdlib`) sin automatismos en Windows.
+  * **Desinstalación limpia en 4 pasos (`09/12 11:18`, ver comandos en [CRON.md](CRON.md))**:
+    1. Desregistro de `\BuscadorBiciOcasion` con `Unregister-ScheduledTask`.
+    2. Eliminación del lock huérfano `cache/buscador.lock` tras confirmar `0` procesos Python activos.
+    3. Ejecución de `python -m playwright uninstall --all` y borrado de `C:\Users\alvar\AppData\Local\ms-playwright` (**`718,0 MB`** liberados: `chromium-1248`, `chromium_headless_shell-1248`, `ffmpeg-1013`, `winldd-1007`).
+    4. Desinstalación mediante `pip uninstall -y` de los **`27` paquetes de scraping/automatización** en `C:\Users\alvar\AppData\Local\Python\pythoncore-3.15-64\python.exe`, dejando únicamente `pip 26.2.2` sin tocar `Python315` ni los archivos del proyecto.
+  * **Verificación posterior**: `0` tareas programadas coincidentes en Task Scheduler, `ms-playwright` y `cache/buscador.lock` inexistentes, `0` procesos Python/Chromium corriendo, `pip list` reducido a `pip 26.2.2` y repositorio preservado íntegramente. Como efecto esperado al retirar los paquetes globales, ejecutar `python test_buscador.py` ahora falla con `ModuleNotFoundError: No module named 'requests'` hasta reinstalar dependencias en un entorno virtual aislado (`.venv`).
+
 ---
 
 ## Proceso de desarrollo y dificultades encontradas
@@ -863,39 +879,43 @@ El sistema no es un simple scraper de precios: está diseñado como un **embudo 
 | **Portales inactivos heredados en `estado_portales`, `INSERT OR REPLACE` en `bicis_enviadas` y regresión en `seleccionar_por_portal`** | `db.py` / `main.py` / `notifier.py` | Durante la auditoría ODD sobre la DB real: (1) `estado_portales` arrastraba claves de portales sin stock previo (`Upway`), haciendo que `set(top3) == top1_ep` fuese `False` y dejase vacío `pingpong_ids_por_firma`; (2) `bicis_enviadas` sobrescribía `fecha_envio` en cada pasada diaria; (3) refactorizar `_es_estricta_diario_valida` invirtió la prioridad `respaldo >= 21 kg` sobre `estrictas genéricas < 21 kg`; y (4) valores JSON de tipo inesperado rompían `int(...)` / `.get(...)`. | Consultada la tabla append-only `analisis_ejecuciones` con subconjunto `set(top3) <= top1_ep`, etiqueta `__modo_manual__` para `--omitir-enviadas`, restauración de orden `estrictas_no_gen → estrictas_sitio → respaldo_sitio`, parsing defensivo en DB/orquestador (`test_rotacion_semanal_regresiones_adversariales`), y timeout lento de `sanferbike.com` (`curl 28`) resuelto en vivo por fallback `StealthyFetcher`. |
 | **Fugas de `Focus Jarifa²` / `Wilier Karga` a Gemini, `retries=3` ocultos de Scrapling y excepción sin capturar en ficha de detalle** | `scraper_base.py` / `scrapers/sanferbike.py` / `scrapers/enriquecedor_web.py` / `evaluator.py` | `Focus Jarifa²` (rígida) y `Wilier Karga Comp` (Full Power) entraban al enriquecimiento antes del descarte; Scrapling `Fetcher.get()` aplicaba `retries=3` internos bajo el bucle de `BaseScraper` (`30s x 3 x 2` por página -> `~450s` el `03/12` en `sanferbike.com`), `_extraer_desde_ficha_sitio()` no capturaba excepciones de `Fetcher.get` para caer a `StealthyFetcher`, y eliminar tarjetas en `PrestaShopBaseScraper` habría roto el corte por `TECHO_CORTE_PRECIO`. | Añadidos `"jarifa"` a `_PATRONES_NO_MTBD_COMUNES` (conservando tarjeta en `PrestaShopBaseScraper` con `suspension_trasera="no"`) y `"wilier karga"` / `"karga comp"` a `_PATRONES_MODELO_FULL_POWER_PESADA` + `CATALOGO_EMTB`; parametrizados `retries_fetcher=1`, `SanferbikeScraper` (`timeout_fetcher=12`, `reintentos_fetcher=1`), conmutación sticky `_usar_stealth_en_sesion` y `try/except -> StealthyFetcher` en `_extraer_desde_ficha_sitio`, bajando la corrida de **`509.4s` a `48.4–59.2s`** (`Sanferbike` `~3.5–6.5s`) y pre-filtradas de `56` a **`50`**. |
 | **Hallazgos menores de auditoría ODD en entorno aislado (`FetcherSession` con proxy, `.env` de Telegram en tests y normalización de texto)** | `scraper_base.py` / `evaluator.py` / `scrapers/buhobike.py` / `scrapers/mammoth.py` / `test_buscador.py` | Al verificar `f5b9ff2..ddee7e0` en copia aislada sin `.env`: (1) `FetcherSession` sin `__enter__()` lanzaba `AttributeError: ... no attribute 'get'` con `PROXY_LIST`; (2) `test_radar_mercado`, `test_black_friday_siempre_top3` y `test_regresion_nuevas_tiendas` fallaban sin `.env`; (3) dobles espacios/tildes NFD engañaban matchers y excepciones ligeras; y (4) mover `"alma"` o `"garantia 1 año"` a `_PATRONES_NO_MTBD_COMUNES` habría creado falsos positivos en Wallapop. | Resuelto en `026d92b`: `with self._session_proxy as sesion:` bajo `_proxy_session_lock`, `normalizar_texto_busqueda()` compartido, delegación en `es_modelo_no_mtb_doble()` conservando listas locales aisladas por tienda, y mocks Telegram explícitos en `test_buscador.py` (`MET` en `S1`–`S4` con suite `GREEN` sin `.env`; `respuesta_scrapling()` sin invocaciones actuales queda anotada aparte). |
+| **Lock huérfano `cache/buscador.lock` tras terminación abrupta (`LastTaskResult: 3221225786` el `08/12`)** | `main.py` / Windows Task Scheduler | La corrida del `08/12 17:47:27` terminó por señal `0xC000013A` antes de alcanzar el bloque `finally` de `_adquirir_lock_ejecucion()`, dejando `cache/buscador.lock` (`PID 22084`) en disco. | Comprobada la inexistencia real de procesos Python activos (`Win32_Process`) antes de eliminar manualmente `cache/buscador.lock` junto con la tarea programada `\BuscadorBiciOcasion`. |
+| **Doble Python `3.15.2`, binarios `ms-playwright` (`718 MB`) y acoplamiento global frente a proyectos hermanos** | Entorno Windows (`pythoncore-3.15-64`, `Python315`, `%LOCALAPPDATA%`) | Convivían dos instalaciones de Python `3.15.2` (`Programs\Python\Python315` vacío y `Python\pythoncore-3.15-64` con `27` paquetes globales y `ms-playwright` descargados para el buscador), junto a otros proyectos en `G:\Proyectos OpenCode` (`SearchJob`, `LearnHarness`). Borrar Python o paquetes a ciegas habría podido romper herramientas ajenas o dejar `718 MB` de Chromium sin limpiar. | Se auditaron imports en los proyectos hermanos (únicamente `stdlib`), tareas, servicios, registro `StartupApproved` y WSL antes de desinstalar solo los `27` paquetes globales de `pythoncore-3.15-64` y `ms-playwright`; para futuras reactivaciones se documenta aislar dependencias en `.venv`. |
+| **Riesgo de pérdida de commits locales, radar y datos al desinstalar del equipo** | Repositorio Git / SQLite / `.env` | El árbol local mantenía `3` commits sin pushear a `origin/main` (`026d92b`, `0398c0f`, `1d316f3`), actualización pendiente de `docs/radar_mercado.md` (`07/12`) e histórico en `bicis_enviadas.db`. | Se desacopló la desinstalación del runtime Windows (Opción 1) de la eliminación del repositorio, preservando todos los artefactos y sincronizando documentación + commits pendientes hacia `origin/main`. |
 
 ---
 
-## Estado actual y TODOs para mañana (`07/12/2026`)
+## Estado actual y TODOs para mañana (`10/12/2026`)
 
-### Fotografía real del proyecto (`06/12/2026` — Higiene técnica `026d92b`, Ciclo `Ocasión 1/3` en Diario y `10/10` Portales)
-- **Suite unitaria e integración (`python test_buscador.py`)**: **100% GREEN** tanto en entorno local como en copia limpia `git archive` sin `.env` ni claves configuradas (cubriendo `FetcherSession` secuencial/concurrente con `ProxyRotator`, normalización NFKD/espacios, unificación `Buhobike`/`Mammoth`, aislamiento inter-portal y sondas ODD).
-- **Auditoría de automatización (`06/12 12:06:16`)**:
-  - `BuscadorBiciOcasion` ejecutó con éxito `EXEC 57` (`05/12 12:01:45`) y **`EXEC 58` (`06/12 12:06:16`, `LastTaskResult: 0`, `NumberOfMissedRuns: 0`, próxima `07/12/2026 12:00:00`)** en **`61.4s`**.
-- **Última validación en vivo (`06/12 12:06–12:07`, `EXEC 58`, `61.4s`, `10/10` portales)**:
-  - **10/10 portales operativos OK:** Wallapop (`519`), Bike Ocasión (`179`), Mammoth (`143`), Buhobike (`111`), Fabregues (`96`), Sanferbike (`72`), Bicimarket (`57`), Bicispasaje (`44`), Escapa (`35`) y Upway (`22`); **`50` candidatas pre-filtradas** (`14` extra de respaldo Top 3, `0` fugas `Jarifa²`/`Karga`) y **`10` candidatas aptas** en Diario.
-  - **Rotación semanal en Diario (`Ocasión 1/3`, `EXEC 58`, `salto = 1`):** con `top3_ids = ["24839", "wallapop-mzn290yp0gzn"]`, omitió las bases (`24839`, `wallapop-mzn290yp0gzn`) y envió las 3 siguientes: **`BH iLYNX TRAIL CARBON 8.6`** (`Wallapop`, `2.299 €`, `20.0 kg`, `7.5/10`), **`Orbea Rise M20`** (`Wallapop`, `2.599 €`, `18.3 kg`, `6.0/10`) y **`Orbea Rise H30 Talla M con Extender`** (`Wallapop`, `2.600 €`, `20.5 kg`, `4.5/10`).
-  - **Bicispasaje & Beast (`offset: 7`)**: **`MMR Kaizen 30 2025`** sigue en stock `M` con extender (`pool_ids` de Beast; descartada de Diario por `Trail 140 mm`); **`MMR Kaizen 10 2025`** sigue en `400 Wh` sin extender (`Trail 140 mm`); **`Focus VAM² SL 8.7` (`talla=S`)** y **`9.8` (`talla=None`)** siguen sin stock `M` (`disp=False`). Beast envió respaldo Top 3 (`wallapop-pzpkpw08kkj3` `3.750 €`, `wallapop-mzn290yp0gzn` `2.200 €`).
-  - **Mercado e histórico ([docs/radar_mercado.md](docs/radar_mercado.md), `2026-12-06 12:07:20`):** **`19` unidades** en seguimiento activo (`+2` vs `04/12`), permanencia media **`8.3 días`**, **`0` rebajas acumuladas** y **Zona de Vigilancia (`2.900–3.500 €`)** con `4` unidades (`Orbea RiseH15` `2.950 €` con **`13 días`** y `3x BH iLynx Race Carbon 8.4 LT XT` `3.129 €`).
+### Fotografía real del proyecto (`09/12/2026` — Automatización Windows desinstalada y repositorio sincronizado en `origin/main`)
+- **Automatización en Windows**: **Desinstalada por completo (`09/12 11:18`)**. `\BuscadorBiciOcasion` desregistrada (`0` tareas programadas de buscadores en Task Scheduler), `cache/buscador.lock` eliminado y `0` procesos activos de Python/Chromium en memoria.
+- **Runtime de scraping en Windows**: **Desinstalado**. Eliminados `C:\Users\alvar\AppData\Local\ms-playwright` (`718,0 MB`) y los `27` paquetes de scraping/automatización de `C:\Users\alvar\AppData\Local\Python\pythoncore-3.15-64\python.exe` (solo permanece `pip 26.2.2`).
+- **Suite unitaria e integración (`python test_buscador.py`)**: actualmente **falla en local con `ModuleNotFoundError: No module named 'requests'`** como consecuencia esperada de haber desinstalado las dependencias globales (la última verificación funcional `GREEN` completa se realizó sobre `026d92b` / `0398c0f`). Reinstalar en un `.venv` restaura la ejecución de tests sin volver a instalar paquetes globales.
+- **Última corrida automática exitosa (`07/12 12:00–12:01`, `EXEC 59`, `64.7s`, `10/10` portales)**:
+  - Extrajo **`1.282` anuncios** (`Wallapop 515`, `Bike Ocasión 179`, `Mammoth 151`, `Buhobike 111`, `Fabregues 96`, `Sanferbike 72`, `Bicimarket 57`, `Bicispasaje 44`, `Escapa 35`, `Upway 22`) con **`49` candidatas pre-filtradas** (`14` extra de respaldo) y **`10` candidatas aptas** en Diario.
+  - **Diario (`Ocasión 2/3`, `salto = 2`)** notificó `Orbea Rise H30` (`4.5/10`), `Orbea RiseH15` (`3.0/10`) y `E-biker BH carbono` (`5.0/10`), mientras **Beast (`offset: 2`)** envió el respaldo Top 3 (`escapa-54704`, `bicimarket-54682`, `bicimarket-58720`).
+  - **Mercado e histórico ([docs/radar_mercado.md](docs/radar_mercado.md), `2026-12-07 12:01:08`)**: **`19` unidades** activas, permanencia media **`8.9 días`**, `0` rebajas acumuladas y **Zona de Vigilancia** con `Orbea RiseH15` (`2.950 €`, **`14 días`**) y `3x BH iLynx Race Carbon 8.4 LT XT` (`3.129 €`).
 
 ### Estado final del sistema
 
 | Componente | Estado |
 |------------|--------|
-| Sesión proxy `FetcherSession` + lock + normalización NFKD (`026d92b`) | ✅ En `main` y verificado con `odd-verifier` (`MET` en `S1`–`S4`) |
-| Unificación no-MTB `Buhobike` / `Mammoth` + suite sin `.env` (`026d92b`) | ✅ Aislamiento inter-portal verificado (`0` falsos positivos, `GREEN` sin `.env`) |
-| Bloqueo temprano `Focus Jarifa²` / `Wilier Karga` + failover `Sanferbike` | ✅ Verificado en `EXEC 58` (`50` pre-filtradas, `72` bicis `Sanferbike`) |
-| Rotación semanal Diario (`EXEC 57` & `EXEC 58`: `Ocasión 1/3`, `salto = 1`) | ✅ Operativo en producción (`3` enviadas hoy; `Ocasión 2/3` prevista mañana) |
-| Cron diario `BuscadorBiciOcasion` (`12:00`, `10` portales) | ✅ En producción (`LastRunTime: 06/12 12:06:16`, `LastTaskResult: 0`, próximo `07/12 12:00`) |
+| Automatización Windows (`\BuscadorBiciOcasion` + lock) | 🧹 Desregistrada y limpia (`0` tareas programadas, `0` procesos activos) |
+| Dependencias globales y navegadores (`ms-playwright` + `27` paquetes pip) | 🧹 Desinstalados (`718,0 MB` liberados; `pythoncore-3.15-64` solo con `pip 26.2.2`) |
+| Código fuente, `.env`, SQLite (`bicis_enviadas.db`) y `docs/radar_mercado.md` | ✅ Preservados y sincronizados en `origin/main` |
+| Suite de tests (`python test_buscador.py`) | ⚠️ Requiere reinstalar `requirements.txt` en `.venv` (`ModuleNotFoundError: requests` tras limpieza global) |
+| Búsqueda de bicicleta objetivo | ✅ Finalizada (bici adquirida por el usuario) |
 
-### TODOs concretos para mañana (`07/12/2026`)
+### TODOs concretos para mañana (`10/12/2026`)
 
-- [ ] **1. Decidir criterio Diario `0 km` para Trail ligeras ampliables (`<= 150 mm`) [DECISIÓN ABIERTA]**: confirmar si mantenemos el Canal Diario en tiendas nuevas `0 km` estrictamente en **`XC <= 130 mm`** (dejando `MMR Kaizen 30` y similares en Beast + Sniper) o si pasamos a admitir Trail ligeras `< 21 kg`.
-- [ ] **2. Verificar progresión de `Ocasión 1/3 → 2/3` en el cron de mañana `07/12 12:00` (`EXEC 59`)**: confirmar en `Get-ScheduledTaskInfo BuscadorBiciOcasion` y `analisis_ejecuciones` que Diario avanza limpiamente a **`Ocasión 2/3`** si se repite el bloque base, y vigilar posible reposición en talla `M` de `Focus VAM² SL` / stock de `MMR Kaizen 30`.
-- [ ] **3. Limpieza menor opcional (`respuesta_scrapling` y mock `.get` legacy)**: si algún día activas selectores nativos en `BaseScraper.respuesta_scrapling()`, extraer un helper compartido con `_obtener_con_fetcher()` para usar `with self._session_proxy as sesion:` también ahí.
-- [ ] **4. Vigilar bajadas reales en Zona de Vigilancia (`19` unidades, `8.3d` media)**: monitorizar posible rebaja de `Orbea RiseH15` (`2.950 €`, ya con `13 días` en stock) y de las `3x BH iLynx Race Carbon 8.4 LT XT` (`3.129 €`).
+- [ ] **1. Decidir archivo definitivo o reutilización futura del proyecto [DECISIÓN ABIERTA]**: confirmar si el repositorio pasa a estado archivado tras la compra de la bicicleta (limpiando opcionalmente las ramas locales ya fusionadas `feat/bicispasaje-powermore-trail` y `feat/modo-caza-black-friday`) o si se adaptará más adelante para otro perfil/talla.
+- [ ] **2. Revocar o rotar credenciales de `.env` y limpiar artefactos locales si pasa a archivo permanente**: dado que se conservó la copia local del proyecto, valorar la revocación de los tokens de Telegram en `@BotFather` / API key de Gemini en `.env` y la limpieza opcional de `logs/buscador.log` (`~5,5 MB`) y `cache/*.json`.
+- [ ] **3. Crear `.venv` aislado si se retoma desarrollo o verificación de tests (`python -m venv .venv && .venv\Scripts\pip install -r requirements.txt`)**: recuperar la ejecución de `python test_buscador.py` en entorno virtual aislado (verificando si `requirements.txt` necesita incluir explícitamente `playwright` o `pytest` según el flujo elegido) sin volver a instalar paquetes globales en Windows.
+- [ ] **4. Deuda técnica opcional (solo si se reactiva desarrollo)**: unificar `BaseScraper.respuesta_scrapling()` mediante un helper compartido con `_obtener_con_fetcher()` para usar `with self._session_proxy as sesion:` y resolver si Diario `0 km` mantiene `XC <= 130 mm` o admite Trail ligeras `<= 150 mm`.
 
-### Dependencias instaladas
+### Dependencias requeridas (`requirements.txt`)
+
+*(Desinstaladas del intérprete global de Windows el `09/12/2026`; para reactivar el entorno, instalarlas dentro de un `.venv`)*:
 
 - `scrapling>=0.5` (motor principal de scraping)
 - `patchright>=1.64` (fork de Playwright usado por Scrapling)

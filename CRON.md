@@ -114,3 +114,25 @@ Una vez expirado `EndBoundary` tras Cyber Monday (`01/12/2026`), se desregistró
 ```powershell
 Unregister-ScheduledTask -TaskName "BuscadorBiciOcasion_BlackFriday" -Confirm:$false
 ```
+
+### Desinstalación completa en Windows (`09/12/2026`)
+
+Cuando finalizó la búsqueda tras la compra de la bicicleta, se retiró la automatización del sistema operativo conservando intacto el repositorio local (código, `.env`, bases SQLite e histórico Git):
+
+```powershell
+# 1. Desregistrar la tarea programada diaria (que tenía WakeToRun = True)
+Unregister-ScheduledTask -TaskName "BuscadorBiciOcasion" -Confirm:$false
+
+# 2. Eliminar posible lock huérfano si una corrida previa se interrumpió
+Remove-Item -LiteralPath "G:\Proyectos OpenCode\Buscador BiciOcasion\cache\buscador.lock" -Force -ErrorAction SilentlyContinue
+
+# 3. Desinstalar navegadores Chromium descargados por Playwright (~718 MB)
+$py = "C:\Users\alvar\AppData\Local\Python\pythoncore-3.15-64\python.exe"
+& $py -m playwright uninstall --all
+Remove-Item -LiteralPath "$env:LOCALAPPDATA\ms-playwright" -Recurse -Force -ErrorAction SilentlyContinue
+
+# 4. Desinstalar paquetes de scraping del intérprete global (dejando solo pip)
+& $py -m pip uninstall -y scrapling patchright playwright browserforge apify_fingerprint_datapoints curl_cffi beautifulsoup4 soupsieve lxml cssselect w3lib tld schedule python-dotenv requests urllib3 certifi charset-normalizer idna cffi pycparser msgspec orjson greenlet pyee click typing_extensions
+```
+
+> Si en el futuro se retoma el proyecto para desarrollo o pruebas unitarias, conviene crear un entorno virtual aislado (`python -m venv .venv`) e instalar `requirements.txt` dentro de `.venv` en lugar de usar el Python global.
