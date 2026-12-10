@@ -22,7 +22,7 @@ Cuando encuentra bicicletas aptas tras superar los filtros estrictos, las audita
 - [Próximos pasos y Roadmap](#próximos-pasos-y-roadmap)
 - [Por qué se ha construido así (Arquitectura e Ingeniería de Decisiones)](#por-qué-se-ha-construido-así-arquitectura-e-ingeniería-de-decisiones)
 - [Proceso de desarrollo y dificultades encontradas](#proceso-de-desarrollo-y-dificultades-encontradas)
-- [Estado actual y TODOs para mañana](#estado-actual-y-todos-para-mañana-10122026)
+- [Estado actual y TODOs para mañana](#estado-actual-y-todos-para-mañana-11122026)
 - [Modo Caza Black Friday & Cyber Monday (`--modo-caza`)](#26-modo-caza-black-friday--cyber-monday---modo-caza-2611)
 - [Auditoría Black Friday y Bloqueo Modelos 2026/2027 (`27/11`)](#27-auditoría-black-friday-en-vivo-y-bloqueo-de-modelos-20262027-2711)
 - [Stock Real PrestaShop Color y Talla M (`28/11`)](#28-stock-real-prestashop-color-y-talla-m-y-botón-add-to-cart-2811)
@@ -32,6 +32,7 @@ Cuando encuentra bicicletas aptas tras superar los filtros estrictos, las audita
 - [Bloqueo Jarifa2, Wilier Karga, failover Sanferbike, Ocasión 2/3 y Retorno #1 (`04/12`)](#32-bloqueo-jarifa2-wilier-karga-failover-sanferbike-ocasión-23-y-retorno-1-0412)
 - [Auditoría 05-06/12, sesión proxy, normalización y unificación no-MTB (`06/12`)](#33-auditoría-05-0612-sesión-proxy-normalización-y-unificación-no-mtb-0612)
 - [Desinstalación de automatización en Windows y cierre operativo (`09/12`)](#34-desinstalación-de-automatización-en-windows-y-cierre-operativo-0912)
+- [Auditoría de archivo, verificación post-12:00 y bloqueo de borrado irreversible (`10/12`)](#35-auditoría-de-archivo-verificación-post-1200-y-bloqueo-de-borrado-irreversible-1012)
 - [Licencia](#licencia)
 
 ---
@@ -806,6 +807,19 @@ El sistema no es un simple scraper de precios: está diseñado como un **embudo 
     4. Desinstalación mediante `pip uninstall -y` de los **`27` paquetes de scraping/automatización** en `C:\Users\alvar\AppData\Local\Python\pythoncore-3.15-64\python.exe`, dejando únicamente `pip 26.2.2` sin tocar `Python315` ni los archivos del proyecto.
   * **Verificación posterior**: `0` tareas programadas coincidentes en Task Scheduler, `ms-playwright` y `cache/buscador.lock` inexistentes, `0` procesos Python/Chromium corriendo, `pip list` reducido a `pip 26.2.2` y repositorio preservado íntegramente. Como efecto esperado al retirar los paquetes globales, ejecutar `python test_buscador.py` ahora falla con `ModuleNotFoundError: No module named 'requests'` hasta reinstalar dependencias en un entorno virtual aislado (`.venv`).
 
+### 35. Auditoría de archivo, verificación post-12:00 y bloqueo de borrado irreversible (`10/12`)
+* **Por qué**:
+  1. Confirmar de forma empírica, pasada la franja diaria de las `12:00`, que la retirada de `\BuscadorBiciOcasion` y del runtime en Windows impidió cualquier nueva ejecución automática el `09/12` y el `10/12`.
+  2. Inventariar los elementos pendientes para el archivo definitivo (`TODOs` del `10/12`: ramas locales fusionadas, artefactos en disco, caché de `pip`, doble instalación de `Python 3.15.2` y credenciales externas) antes de ejecutar acciones destructivas irreversibles.
+* **Auditoría técnica y protocolo aplicado (`10/12 11:21–12:44`)**:
+  * **Verificación post-12:00 en Windows (`10/12 12:44`)**: `0` tareas programadas coincidentes en Task Scheduler, `0` procesos `python`/`chromium`/`playwright` activos, `ms-playwright` y `cache/buscador.lock` inexistentes, y [logs/buscador.log](logs/buscador.log) congelado en `08/12/2026 17:47:28` (`5.473.204 B`), confirmando cero disparos automáticos tras la desinstalación.
+  * **Auditoría de ramas Git (`git log main..<rama>`)**: comprobado que `feat/bicispasaje-powermore-trail` (`f5b9ff2`) y `feat/modo-caza-black-friday` (`5d8b4bf`) tienen `0` commits sin integrar respecto a `main` (`af436fe`), por lo que pueden eliminarse de forma segura con `git branch -d`.
+  * **Inventario exacto de residuos y runtimes en disco**:
+    * En el proyecto local: `.env` (`277 B`), `bicis_enviadas.db` (`98.304 B`), `buscador.db` (`0 B`), `logs/buscador.log` (`5.473.204 B`), `cache/fichas_detalle.json` (`110.429 B`) y `cache/valoraciones_ia.json` (`1.270.488 B`).
+    * En Windows: `C:\Users\alvar\AppData\Local\pip` (`89,1 MB` de caché de ruedas), `C:\Users\alvar\AppData\Local\Python` (`175,1 MB` — `pythoncore-3.15-64` con solo `pip 26.2.2`) y `C:\Users\alvar\AppData\Local\Programs\Python` (`176,3 MB` — `Python 3.15.2 (64-bit)` limpio).
+  * **Separación de revocación externa sin exponer secretos (`.env.example`)**: sin leer ni exponer los valores reales de `.env`, se identificaron las credenciales a revocar manualmente en sus plataformas origen: `TELEGRAM_BOT_TOKEN` y `TELEGRAM_BOT_TOKEN_BLACK_FRIDAY` (`@BlackBikeBeast_bot`, vía `@BotFather`) más `GEMINI_API_KEY` (Google AI Studio).
+  * **Bloqueo seguro ante decisión irreversible abierta**: al existir dos opciones excluyentes de archivo y limpieza total (`Opción 1`: conservar carpeta local limpia sin borrar repo ni Python vs `Opción 2`: respaldo en GitHub y borrado completo de `Buscador BiciOcasion` + `pythoncore-3.15-64` del disco), se preservó el disco intacto hasta recibir la confirmación literal (`1` o `2`).
+
 ---
 
 ## Proceso de desarrollo y dificultades encontradas
@@ -882,36 +896,39 @@ El sistema no es un simple scraper de precios: está diseñado como un **embudo 
 | **Lock huérfano `cache/buscador.lock` tras terminación abrupta (`LastTaskResult: 3221225786` el `08/12`)** | `main.py` / Windows Task Scheduler | La corrida del `08/12 17:47:27` terminó por señal `0xC000013A` antes de alcanzar el bloque `finally` de `_adquirir_lock_ejecucion()`, dejando `cache/buscador.lock` (`PID 22084`) en disco. | Comprobada la inexistencia real de procesos Python activos (`Win32_Process`) antes de eliminar manualmente `cache/buscador.lock` junto con la tarea programada `\BuscadorBiciOcasion`. |
 | **Doble Python `3.15.2`, binarios `ms-playwright` (`718 MB`) y acoplamiento global frente a proyectos hermanos** | Entorno Windows (`pythoncore-3.15-64`, `Python315`, `%LOCALAPPDATA%`) | Convivían dos instalaciones de Python `3.15.2` (`Programs\Python\Python315` vacío y `Python\pythoncore-3.15-64` con `27` paquetes globales y `ms-playwright` descargados para el buscador), junto a otros proyectos en `G:\Proyectos OpenCode` (`SearchJob`, `LearnHarness`). Borrar Python o paquetes a ciegas habría podido romper herramientas ajenas o dejar `718 MB` de Chromium sin limpiar. | Se auditaron imports en los proyectos hermanos (únicamente `stdlib`), tareas, servicios, registro `StartupApproved` y WSL antes de desinstalar solo los `27` paquetes globales de `pythoncore-3.15-64` y `ms-playwright`; para futuras reactivaciones se documenta aislar dependencias en `.venv`. |
 | **Riesgo de pérdida de commits locales, radar y datos al desinstalar del equipo** | Repositorio Git / SQLite / `.env` | El árbol local mantenía `3` commits sin pushear a `origin/main` (`026d92b`, `0398c0f`, `1d316f3`), actualización pendiente de `docs/radar_mercado.md` (`07/12`) e histórico en `bicis_enviadas.db`. | Se desacopló la desinstalación del runtime Windows (Opción 1) de la eliminación del repositorio, preservando todos los artefactos y sincronizando documentación + commits pendientes hacia `origin/main`. |
+| **Ambigüedad entre archivar/revocar y borrado irreversible total del repositorio en disco (`10/12`)** | Gestión de cierre / Windows / Git | Tras solicitar ejecutar los TODOs y "dejarlo desinstalado todo", coexistían dos alcances irreconciliables (conservar repositorio limpio sin artefactos vs borrar por completo la carpeta `Buscador BiciOcasion` y `pythoncore-3.15-64`), sin selección explícita (`1` o `2`). | Se aplicó una puerta de confirmación explícita (`Opción 1` vs `Opción 2`) antes de tocar `.env`, `bicis_enviadas.db`, el directorio local o Python, evitando pérdida irreversible de datos no autorizada. |
+| **Revocación remota de credenciales Telegram / Gemini sin exponer `.env`** | `.env` / `@BotFather` / Google AI Studio | Invalidar `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN_BLACK_FRIDAY` y `GEMINI_API_KEY` requiere sesión personal del propietario en Telegram y Google AI Studio, y las reglas de seguridad prohíben leer o imprimir secretos reales de `.env`. | Inspección exclusiva de `.env.example` para listar las claves exactas y documentar los pasos de revocación manual por parte del usuario manteniendo `.env` intacto mientras decide su eliminación. |
 
 ---
 
-## Estado actual y TODOs para mañana (`10/12/2026`)
+## Estado actual y TODOs para mañana (`11/12/2026`)
 
-### Fotografía real del proyecto (`09/12/2026` — Automatización Windows desinstalada y repositorio sincronizado en `origin/main`)
-- **Automatización en Windows**: **Desinstalada por completo (`09/12 11:18`)**. `\BuscadorBiciOcasion` desregistrada (`0` tareas programadas de buscadores en Task Scheduler), `cache/buscador.lock` eliminado y `0` procesos activos de Python/Chromium en memoria.
-- **Runtime de scraping en Windows**: **Desinstalado**. Eliminados `C:\Users\alvar\AppData\Local\ms-playwright` (`718,0 MB`) y los `27` paquetes de scraping/automatización de `C:\Users\alvar\AppData\Local\Python\pythoncore-3.15-64\python.exe` (solo permanece `pip 26.2.2`).
-- **Suite unitaria e integración (`python test_buscador.py`)**: actualmente **falla en local con `ModuleNotFoundError: No module named 'requests'`** como consecuencia esperada de haber desinstalado las dependencias globales (la última verificación funcional `GREEN` completa se realizó sobre `026d92b` / `0398c0f`). Reinstalar en un `.venv` restaura la ejecución de tests sin volver a instalar paquetes globales.
-- **Última corrida automática exitosa (`07/12 12:00–12:01`, `EXEC 59`, `64.7s`, `10/10` portales)**:
-  - Extrajo **`1.282` anuncios** (`Wallapop 515`, `Bike Ocasión 179`, `Mammoth 151`, `Buhobike 111`, `Fabregues 96`, `Sanferbike 72`, `Bicimarket 57`, `Bicispasaje 44`, `Escapa 35`, `Upway 22`) con **`49` candidatas pre-filtradas** (`14` extra de respaldo) y **`10` candidatas aptas** en Diario.
-  - **Diario (`Ocasión 2/3`, `salto = 2`)** notificó `Orbea Rise H30` (`4.5/10`), `Orbea RiseH15` (`3.0/10`) y `E-biker BH carbono` (`5.0/10`), mientras **Beast (`offset: 2`)** envió el respaldo Top 3 (`escapa-54704`, `bicimarket-54682`, `bicimarket-58720`).
-  - **Mercado e histórico ([docs/radar_mercado.md](docs/radar_mercado.md), `2026-12-07 12:01:08`)**: **`19` unidades** activas, permanencia media **`8.9 días`**, `0` rebajas acumuladas y **Zona de Vigilancia** con `Orbea RiseH15` (`2.950 €`, **`14 días`**) y `3x BH iLynx Race Carbon 8.4 LT XT` (`3.129 €`).
+### Fotografía real del proyecto (`10/12/2026` — Verificado sin disparos tras las `12:00`, pendiente de elección `1` vs `2` para limpieza final)
+- **Automatización y scraping en Windows (`verificado 10/12 12:44`)**: **0 ejecuciones desde `08/12 17:47:28`**. Task Scheduler sin tareas de buscadores (`09/12` y `10/12` sin disparos a las `12:00`), `0` procesos Python/Chromium activos y sin `ms-playwright` ni `cache/buscador.lock`.
+- **Residuos y runtimes aún en disco (pendientes de decisión `1` vs `2`)**:
+  - Ramas locales fusionadas con `0` commits pendientes: `feat/bicispasaje-powermore-trail` (`f5b9ff2`) y `feat/modo-caza-black-friday` (`5d8b4bf`).
+  - Artefactos en proyecto: `.env` (`277 B`), `bicis_enviadas.db` (`98.304 B`), `buscador.db` (`0 B`), `logs/buscador.log` (`5.473.204 B`), `cache/fichas_detalle.json` (`110.429 B`), `cache/valoraciones_ia.json` (`1.270.488 B`).
+  - Windows (`%LOCALAPPDATA%`): `pip` cache (`89,1 MB`), `pythoncore-3.15-64` (`175,1 MB`, solo `pip 26.2.2`) y `Python315` (`176,3 MB`, base limpio).
+- **Suite de tests (`python test_buscador.py`)**: falla con `ModuleNotFoundError: No module named 'requests'` al estar desinstalados los paquetes globales (última corrida `GREEN` completa en `026d92b` / `0398c0f`).
+- **Última ejecución de scraping real (`07/12 12:00–12:01`, `EXEC 59`)**: `64.7s`, `10/10` portales (`1.282` anuncios), Diario en `Ocasión 2/3` (`salto = 2`) y [docs/radar_mercado.md](docs/radar_mercado.md) actualizado (`19` unidades, `8.9 días` permanencia media).
 
 ### Estado final del sistema
 
 | Componente | Estado |
 |------------|--------|
-| Automatización Windows (`\BuscadorBiciOcasion` + lock) | 🧹 Desregistrada y limpia (`0` tareas programadas, `0` procesos activos) |
-| Dependencias globales y navegadores (`ms-playwright` + `27` paquetes pip) | 🧹 Desinstalados (`718,0 MB` liberados; `pythoncore-3.15-64` solo con `pip 26.2.2`) |
-| Código fuente, `.env`, SQLite (`bicis_enviadas.db`) y `docs/radar_mercado.md` | ✅ Preservados y sincronizados en `origin/main` |
-| Suite de tests (`python test_buscador.py`) | ⚠️ Requiere reinstalar `requirements.txt` en `.venv` (`ModuleNotFoundError: requests` tras limpieza global) |
-| Búsqueda de bicicleta objetivo | ✅ Finalizada (bici adquirida por el usuario) |
+| Automatización Windows (`\BuscadorBiciOcasion` + lock) | ✅ Desregistrada y verificada post-12:00 (`09/12` y `10/12` sin ejecuciones) |
+| Navegadores y paquetes de scraping (`ms-playwright` + `27` paquetes pip) | ✅ Desinstalados (`718,0 MB` liberados) |
+| Caché `pip` (`89,1 MB`) y doble `Python 3.15.2` (`pythoncore-3.15-64` + `Python315`) | ⏳ Presentes en `%LOCALAPPDATA%` (a la espera de `Opción 1` o `Opción 2`) |
+| Ramas locales fusionadas (`feat/*`) y artefactos (`.env`, `logs/`, `cache/`, DBs) | ⏳ Auditados (`0` commits sin fusionar; intactos hasta confirmar `1` o `2`) |
+| Código fuente y documentación en `origin/main` | ✅ Preservados y sincronizados |
+| Suite de tests (`python test_buscador.py`) | ⚠️ Requiere `.venv` + `requirements.txt` (`ModuleNotFoundError: requests`) |
 
-### TODOs concretos para mañana (`10/12/2026`)
+### TODOs concretos para mañana (`11/12/2026`)
 
-- [ ] **1. Decidir archivo definitivo o reutilización futura del proyecto [DECISIÓN ABIERTA]**: confirmar si el repositorio pasa a estado archivado tras la compra de la bicicleta (limpiando opcionalmente las ramas locales ya fusionadas `feat/bicispasaje-powermore-trail` y `feat/modo-caza-black-friday`) o si se adaptará más adelante para otro perfil/talla.
-- [ ] **2. Revocar o rotar credenciales de `.env` y limpiar artefactos locales si pasa a archivo permanente**: dado que se conservó la copia local del proyecto, valorar la revocación de los tokens de Telegram en `@BotFather` / API key de Gemini en `.env` y la limpieza opcional de `logs/buscador.log` (`~5,5 MB`) y `cache/*.json`.
-- [ ] **3. Crear `.venv` aislado si se retoma desarrollo o verificación de tests (`python -m venv .venv && .venv\Scripts\pip install -r requirements.txt`)**: recuperar la ejecución de `python test_buscador.py` en entorno virtual aislado (verificando si `requirements.txt` necesita incluir explícitamente `playwright` o `pytest` según el flujo elegido) sin volver a instalar paquetes globales en Windows.
-- [ ] **4. Deuda técnica opcional (solo si se reactiva desarrollo)**: unificar `BaseScraper.respuesta_scrapling()` mediante un helper compartido con `_obtener_con_fetcher()` para usar `with self._session_proxy as sesion:` y resolver si Diario `0 km` mantiene `XC <= 130 mm` o admite Trail ligeras `<= 150 mm`.
+- [ ] **1. Confirmar alcance final de archivo (`Opción 1` vs `Opción 2`) [DECISIÓN ABIERTA]**: elegir **`1`** (borrar ramas locales, `.env`, `logs/`, `cache/`, `buscador.db` y caché `pip` `89,1 MB` conservando la carpeta y Python) o **`2`** (mantener respaldo en GitHub y eliminar del disco toda la carpeta `Buscador BiciOcasion`, caché `pip` y `pythoncore-3.15-64`).
+- [ ] **2. Revocar credenciales externas antes o al cerrar**: invalidar en `@BotFather` los tokens `TELEGRAM_BOT_TOKEN` y `TELEGRAM_BOT_TOKEN_BLACK_FRIDAY` (`@BlackBikeBeast_bot`), y eliminar `GEMINI_API_KEY` en Google AI Studio (`aistudio.google.com/apikey`).
+- [ ] **3. Ejecutar limpieza confirmada de Git, artefactos locales y cachés**: eliminar `feat/bicispasaje-powermore-trail` y `feat/modo-caza-black-friday` (`git branch -d`), purgar `C:\Users\alvar\AppData\Local\pip` (`89,1 MB`) y aplicar el borrado de artefactos/carpeta elegido en el punto `1`.
+- [ ] **4. Solo si en el futuro se retoma el proyecto**: crear `.venv` aislado (`python -m venv .venv && .venv\Scripts\pip install -r requirements.txt`) para correr `python test_buscador.py`, unificar `BaseScraper.respuesta_scrapling()` con `with self._session_proxy as sesion:` y definir el criterio Diario `0 km` (`XC <= 130 mm` vs Trail `<= 150 mm`).
 
 ### Dependencias requeridas (`requirements.txt`)
 
