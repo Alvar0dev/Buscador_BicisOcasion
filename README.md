@@ -829,9 +829,10 @@ El sistema no es un simple scraper de precios: está diseñado como un **embudo 
 * **Secuencia ejecutada (`11/12 11:24`)**:
   1. **Limpieza de ramas locales fusionadas**: eliminadas `feat/bicispasaje-powermore-trail` (`f5b9ff2`) y `feat/modo-caza-black-friday` (`5d8b4bf`) mediante `git branch -d` tras comprobar `0` commits sin integrar respecto a `main` (`origin` solo contenía `origin/main`).
   2. **Archivo documental y respaldo en `origin/main`**: actualizado `README.md` con el estado `ARCHIVADO (11/12/2026)`, commiteado y pusheado a `origin/main` antes de borrar la copia de trabajo local.
-  3. **Desinstalación de `pythoncore-3.15-64` y purga de caché `pip`**: desinstalado `Python 3.15.2 (pythoncore-3.15-64)` mediante `pymanager.exe uninstall --yes --by-id "pythoncore-3.15-64"` (`175,1 MB`, conservando `Python 3.15.2 (64-bit)` limpio en `Programs\Python\Python315` para otros proyectos) y eliminada la caché de ruedas `C:\Users\alvar\AppData\Local\pip` (`89,1 MB`).
-  4. **Borrado completo de la carpeta local del proyecto**: eliminada de forma íntegra `G:\Proyectos OpenCode\Buscador BiciOcasion` (incluyendo `.env`, `bicis_enviadas.db`, `buscador.db`, `logs/buscador.log`, `cache/` y el repositorio local `.git`) tras el push final a GitHub.
-  5. **Acción manual exclusiva del propietario**: la revocación externa de `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN_BLACK_FRIDAY` (`@BlackBikeBeast_bot` en `@BotFather`) y `GEMINI_API_KEY` (Google AI Studio) queda únicamente en manos del usuario por requerir acceso a sus cuentas.
+  3. **Desinstalación de `pythoncore-3.15-64` y purga de caché `pip`**: desinstalado `Python 3.15.2 (pythoncore-3.15-64)` mediante `pymanager.exe uninstall --yes --by-id "pythoncore-3.15-64"` (`175,1 MB`, conservando `Python 3.15.2 (64-bit)` limpio en `Programs\Python\Python315` para otros proyectos), eliminado el instalador cacheado residual `C:\Users\alvar\AppData\Local\Python\_cache\pythoncore-3.15-64-3.15.2.zip` (`37.272.560 B`) tras auto-actualizarse `pymanager` a `26.5` y verificarse `0` runtimes gestionados con `pymanager list`, y eliminada la caché de ruedas `C:\Users\alvar\AppData\Local\pip` (`89,1 MB`).
+  4. **Borrado completo de la carpeta local del proyecto**: eliminado el `100%` del contenido interno de `G:\Proyectos OpenCode\Buscador BiciOcasion` (`.env`, `bicis_enviadas.db`, `buscador.db`, `logs/buscador.log`, `cache/`, `.atl/`, `.engram/`, código, documentación y `.git`, quedando `0` elementos dentro) tras el push final a GitHub; el directorio raíz vacío permanece bloqueado por el `cwd` de la terminal activa hasta cerrar la sesión (`rmdir`).
+  5. **Sincronización posterior desde clon temporal (`11/12 16:14`)**: al documentar estas incidencias reales de borrado con la copia local ya eliminada, se editó `README.md` mediante un clon efímero en `%TEMP%` y se eliminó inmediatamente tras hacer push a `origin/main` para mantener limpio el equipo.
+  6. **Acción manual exclusiva del propietario**: la revocación externa de `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN_BLACK_FRIDAY` (`@BlackBikeBeast_bot` en `@BotFather`) y `GEMINI_API_KEY` (Google AI Studio) queda únicamente en manos del usuario por requerir acceso a sus cuentas.
 
 ---
 
@@ -911,6 +912,7 @@ El sistema no es un simple scraper de precios: está diseñado como un **embudo 
 | **Riesgo de pérdida de commits locales, radar y datos al desinstalar del equipo** | Repositorio Git / SQLite / `.env` | El árbol local mantenía `3` commits sin pushear a `origin/main` (`026d92b`, `0398c0f`, `1d316f3`), actualización pendiente de `docs/radar_mercado.md` (`07/12`) e histórico en `bicis_enviadas.db`. | Se desacopló la desinstalación del runtime Windows (Opción 1) de la eliminación del repositorio, preservando todos los artefactos y sincronizando documentación + commits pendientes hacia `origin/main`. |
 | **Ambigüedad entre archivar/revocar y borrado irreversible total del repositorio en disco (`10/12`)** | Gestión de cierre / Windows / Git | Tras solicitar ejecutar los TODOs y "dejarlo desinstalado todo", coexistían dos alcances irreconciliables (conservar repositorio limpio sin artefactos vs borrar por completo la carpeta `Buscador BiciOcasion` y `pythoncore-3.15-64`), sin selección explícita (`1` o `2`). | Se aplicó una puerta de confirmación explícita (`Opción 1` vs `Opción 2`) antes de tocar `.env`, `bicis_enviadas.db`, el directorio local o Python, evitando pérdida irreversible de datos no autorizada. |
 | **Revocación remota de credenciales Telegram / Gemini sin exponer `.env`** | `.env` / `@BotFather` / Google AI Studio | Invalidar `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN_BLACK_FRIDAY` y `GEMINI_API_KEY` requiere sesión personal del propietario en Telegram y Google AI Studio, y las reglas de seguridad prohíben leer o imprimir secretos reales de `.env`. | Inspección exclusiva de `.env.example` para listar las claves exactas y documentar los pasos de revocación manual por parte del usuario manteniendo `.env` intacto mientras decide su eliminación. |
+| **Zip residual en `_cache` tras auto-update de `pymanager 26.5` y bloqueo `cwd` de la carpeta raíz vacía (`11/12`)** | `AppData\Local\Python\_cache` / `Buscador BiciOcasion` | Al desinstalar `pythoncore-3.15-64`, `pymanager.exe` se auto-actualizó a `26.5` y conservó `pythoncore-3.15-64-3.15.2.zip` (`35,5 MB`) en `_cache`; además, `Remove-Item -Recurse -Force` vació los `0` elementos internos del proyecto pero Windows bloqueó la eliminación del directorio raíz vacío porque la sesión activa mantenía `cwd` en esa ruta (y luego impidió editar documentación en local). | Se borró explícitamente el `.zip` residual en `_cache` verificando `0` runtimes con `pymanager list`, se dejó documentado el comando `rmdir` para ejecutar al cerrar la terminal y se actualizó `README.md` mediante clon temporal efímero en `%TEMP%` tras el cierre local. |
 
 ---
 
@@ -928,14 +930,16 @@ El sistema no es un simple scraper de precios: está diseñado como un **embudo 
 | Ramas locales fusionadas (`feat/*`) | 🧹 Eliminadas (`origin` solo mantiene `main`) |
 | Automatización Windows (`\BuscadorBiciOcasion` + lock) | 🧹 Desregistrada y limpia |
 | Navegadores, paquetes pip, caché `pip` y `pythoncore-3.15-64` | 🧹 Desinstalados y purgados (`Python315` base limpio conservado) |
-| Carpeta local (`Buscador BiciOcasion`, `.env`, logs, cache, DBs) | 🧹 Borrada del disco tras el push final |
+| Carpeta local (`Buscador BiciOcasion`, `.env`, logs, cache, DBs) | 🧹 Contenido eliminado (`0` ítems); solo resta `rmdir` al directorio vacío tras cerrar la terminal |
 | Credenciales externas (`@BotFather` y Google AI Studio) | ⚠️ Revocación manual pendiente por el usuario en sus cuentas |
 
-### Cierre de TODOs (`11/12/2026`)
+### Cierre de TODOs (`11/12/2026`) y pasos para mañana (`12/12/2026`)
 
 - [x] **1. Confirmar alcance final (`Opción 2` — Archivo en GitHub + borrado total de Windows)**.
-- [x] **2. Limpieza de ramas locales fusionadas y artefactos locales/Windows (`feat/*`, `pip` cache, `pythoncore-3.15-64`, carpeta del proyecto)**.
-- [ ] **3. Revocar credenciales externas en cuentas propias**: invalidar en `@BotFather` los tokens `TELEGRAM_BOT_TOKEN` y `TELEGRAM_BOT_TOKEN_BLACK_FRIDAY` (`@BlackBikeBeast_bot`), y eliminar `GEMINI_API_KEY` en Google AI Studio (`aistudio.google.com/apikey`).
+- [x] **2. Limpieza de ramas locales fusionadas y artefactos locales/Windows (`feat/*`, `pip` cache, `pythoncore-3.15-64` + zip `_cache`, contenido completo del proyecto)**.
+- [ ] **3. Eliminar directorio raíz vacío al cerrar la sesión**: ejecutar `rmdir "G:\Proyectos OpenCode\Buscador BiciOcasion"` desde fuera de la carpeta una vez liberado el `cwd` de la terminal.
+- [ ] **4. Revocar credenciales externas en cuentas propias**: invalidar en `@BotFather` los tokens `TELEGRAM_BOT_TOKEN` y `TELEGRAM_BOT_TOKEN_BLACK_FRIDAY` (`@BlackBikeBeast_bot`), y eliminar `GEMINI_API_KEY` en Google AI Studio (`aistudio.google.com/apikey`).
+- [ ] **5. Solo si algún día se continúa/reactiva el proyecto**: clonar `https://github.com/Alvar0dev/Buscador_BicisOcasion.git`, crear `.venv` aislado (`python -m venv .venv && .venv\Scripts\pip install -r requirements.txt`) para correr `python test_buscador.py`, y abordar la deuda menor opcional (`BaseScraper.respuesta_scrapling()` + criterio Diario `0 km`).
 
 ### Dependencias requeridas (`requirements.txt`)
 
