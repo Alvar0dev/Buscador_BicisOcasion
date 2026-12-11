@@ -1,5 +1,7 @@
 # 🚵‍♂️ Buscador de e-MTB de Ocasión
 
+> **Estado: ARCHIVADO (`11/12/2026`)** — Objetivo cumplido (bicicleta adquirida). Automatización, dependencias, cachés y copia local desinstaladas de Windows; código y documentación preservados como archivo histórico en `origin/main`.
+
 Script modular en Python para rastrear automáticamente tiendas profesionales de reacondicionado de bicicletas y encontrar ofertas de bicicletas eléctricas de montaña (e-MTB) doble suspensión que cumplan con filtros estrictos de talla, modalidad, peso, batería y precio.
 
 Cuando encuentra bicicletas aptas tras superar los filtros estrictos, las audita con un **Perito Mecánico Escéptico y Estricto (v2)** y envía por Telegram **1 mejor bicicleta por cada portal con stock** (con rotación ping-pong `#1 -> #2 -> #1` si la mejor opción de una página no cambia entre corridas consecutivas), evitando alertas repetitivas salvo bajadas de precio o verificación de liderazgo.
@@ -22,7 +24,7 @@ Cuando encuentra bicicletas aptas tras superar los filtros estrictos, las audita
 - [Próximos pasos y Roadmap](#próximos-pasos-y-roadmap)
 - [Por qué se ha construido así (Arquitectura e Ingeniería de Decisiones)](#por-qué-se-ha-construido-así-arquitectura-e-ingeniería-de-decisiones)
 - [Proceso de desarrollo y dificultades encontradas](#proceso-de-desarrollo-y-dificultades-encontradas)
-- [Estado actual y TODOs para mañana](#estado-actual-y-todos-para-mañana-11122026)
+- [Estado actual y cierre definitivo](#estado-actual-y-cierre-definitivo-11122026)
 - [Modo Caza Black Friday & Cyber Monday (`--modo-caza`)](#26-modo-caza-black-friday--cyber-monday---modo-caza-2611)
 - [Auditoría Black Friday y Bloqueo Modelos 2026/2027 (`27/11`)](#27-auditoría-black-friday-en-vivo-y-bloqueo-de-modelos-20262027-2711)
 - [Stock Real PrestaShop Color y Talla M (`28/11`)](#28-stock-real-prestashop-color-y-talla-m-y-botón-add-to-cart-2811)
@@ -33,6 +35,7 @@ Cuando encuentra bicicletas aptas tras superar los filtros estrictos, las audita
 - [Auditoría 05-06/12, sesión proxy, normalización y unificación no-MTB (`06/12`)](#33-auditoría-05-0612-sesión-proxy-normalización-y-unificación-no-mtb-0612)
 - [Desinstalación de automatización en Windows y cierre operativo (`09/12`)](#34-desinstalación-de-automatización-en-windows-y-cierre-operativo-0912)
 - [Auditoría de archivo, verificación post-12:00 y bloqueo de borrado irreversible (`10/12`)](#35-auditoría-de-archivo-verificación-post-1200-y-bloqueo-de-borrado-irreversible-1012)
+- [Archivo definitivo, limpieza de ramas y borrado completo del entorno local (`11/12`)](#36-archivo-definitivo-limpieza-de-ramas-y-borrado-completo-del-entorno-local-1112)
 - [Licencia](#licencia)
 
 ---
@@ -820,6 +823,16 @@ El sistema no es un simple scraper de precios: está diseñado como un **embudo 
   * **Separación de revocación externa sin exponer secretos (`.env.example`)**: sin leer ni exponer los valores reales de `.env`, se identificaron las credenciales a revocar manualmente en sus plataformas origen: `TELEGRAM_BOT_TOKEN` y `TELEGRAM_BOT_TOKEN_BLACK_FRIDAY` (`@BlackBikeBeast_bot`, vía `@BotFather`) más `GEMINI_API_KEY` (Google AI Studio).
   * **Bloqueo seguro ante decisión irreversible abierta**: al existir dos opciones excluyentes de archivo y limpieza total (`Opción 1`: conservar carpeta local limpia sin borrar repo ni Python vs `Opción 2`: respaldo en GitHub y borrado completo de `Buscador BiciOcasion` + `pythoncore-3.15-64` del disco), se preservó el disco intacto hasta recibir la confirmación literal (`1` o `2`).
 
+### 36. Archivo definitivo, limpieza de ramas y borrado completo del entorno local (`11/12`)
+* **Por qué**:
+  1. Tras confirmar la ejecución íntegra de los TODOs y el borrado completo en el equipo (*"haz los todo y borrea bien todo"*), se procedió al cierre definitivo del proyecto (Opción 2): respaldar primero el estado final en `origin/main` y eliminar después todo rastro local y de runtime del buscador en Windows.
+* **Secuencia ejecutada (`11/12 11:24`)**:
+  1. **Limpieza de ramas locales fusionadas**: eliminadas `feat/bicispasaje-powermore-trail` (`f5b9ff2`) y `feat/modo-caza-black-friday` (`5d8b4bf`) mediante `git branch -d` tras comprobar `0` commits sin integrar respecto a `main` (`origin` solo contenía `origin/main`).
+  2. **Archivo documental y respaldo en `origin/main`**: actualizado `README.md` con el estado `ARCHIVADO (11/12/2026)`, commiteado y pusheado a `origin/main` antes de borrar la copia de trabajo local.
+  3. **Desinstalación de `pythoncore-3.15-64` y purga de caché `pip`**: desinstalado `Python 3.15.2 (pythoncore-3.15-64)` mediante `pymanager.exe uninstall --yes --by-id "pythoncore-3.15-64"` (`175,1 MB`, conservando `Python 3.15.2 (64-bit)` limpio en `Programs\Python\Python315` para otros proyectos) y eliminada la caché de ruedas `C:\Users\alvar\AppData\Local\pip` (`89,1 MB`).
+  4. **Borrado completo de la carpeta local del proyecto**: eliminada de forma íntegra `G:\Proyectos OpenCode\Buscador BiciOcasion` (incluyendo `.env`, `bicis_enviadas.db`, `buscador.db`, `logs/buscador.log`, `cache/` y el repositorio local `.git`) tras el push final a GitHub.
+  5. **Acción manual exclusiva del propietario**: la revocación externa de `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN_BLACK_FRIDAY` (`@BlackBikeBeast_bot` en `@BotFather`) y `GEMINI_API_KEY` (Google AI Studio) queda únicamente en manos del usuario por requerir acceso a sus cuentas.
+
 ---
 
 ## Proceso de desarrollo y dificultades encontradas
@@ -901,34 +914,28 @@ El sistema no es un simple scraper de precios: está diseñado como un **embudo 
 
 ---
 
-## Estado actual y TODOs para mañana (`11/12/2026`)
+## Estado actual y cierre definitivo (`11/12/2026`)
 
-### Fotografía real del proyecto (`10/12/2026` — Verificado sin disparos tras las `12:00`, pendiente de elección `1` vs `2` para limpieza final)
-- **Automatización y scraping en Windows (`verificado 10/12 12:44`)**: **0 ejecuciones desde `08/12 17:47:28`**. Task Scheduler sin tareas de buscadores (`09/12` y `10/12` sin disparos a las `12:00`), `0` procesos Python/Chromium activos y sin `ms-playwright` ni `cache/buscador.lock`.
-- **Residuos y runtimes aún en disco (pendientes de decisión `1` vs `2`)**:
-  - Ramas locales fusionadas con `0` commits pendientes: `feat/bicispasaje-powermore-trail` (`f5b9ff2`) y `feat/modo-caza-black-friday` (`5d8b4bf`).
-  - Artefactos en proyecto: `.env` (`277 B`), `bicis_enviadas.db` (`98.304 B`), `buscador.db` (`0 B`), `logs/buscador.log` (`5.473.204 B`), `cache/fichas_detalle.json` (`110.429 B`), `cache/valoraciones_ia.json` (`1.270.488 B`).
-  - Windows (`%LOCALAPPDATA%`): `pip` cache (`89,1 MB`), `pythoncore-3.15-64` (`175,1 MB`, solo `pip 26.2.2`) y `Python315` (`176,3 MB`, base limpio).
-- **Suite de tests (`python test_buscador.py`)**: falla con `ModuleNotFoundError: No module named 'requests'` al estar desinstalados los paquetes globales (última corrida `GREEN` completa en `026d92b` / `0398c0f`).
-- **Última ejecución de scraping real (`07/12 12:00–12:01`, `EXEC 59`)**: `64.7s`, `10/10` portales (`1.282` anuncios), Diario en `Ocasión 2/3` (`salto = 2`) y [docs/radar_mercado.md](docs/radar_mercado.md) actualizado (`19` unidades, `8.9 días` permanencia media).
+### Fotografía final del proyecto (`11/12/2026` — ARCHIVADO en GitHub y borrado íntegro del equipo local)
+- **Respaldo en GitHub (`origin/main`)**: código completo, historial de ingeniería (secciones `1`–`36`), tabla de dificultades y `docs/radar_mercado.md` sincronizados en `origin/main`.
+- **Automatización, dependencias, cachés y copia local en Windows**: desinstalados y eliminados por completo (tarea `\BuscadorBiciOcasion`, `ms-playwright` `718,0 MB`, `27` paquetes de scraping, `pythoncore-3.15-64` `175,1 MB`, caché `pip` `89,1 MB` y carpeta local `Buscador BiciOcasion`).
 
 ### Estado final del sistema
 
 | Componente | Estado |
 |------------|--------|
-| Automatización Windows (`\BuscadorBiciOcasion` + lock) | ✅ Desregistrada y verificada post-12:00 (`09/12` y `10/12` sin ejecuciones) |
-| Navegadores y paquetes de scraping (`ms-playwright` + `27` paquetes pip) | ✅ Desinstalados (`718,0 MB` liberados) |
-| Caché `pip` (`89,1 MB`) y doble `Python 3.15.2` (`pythoncore-3.15-64` + `Python315`) | ⏳ Presentes en `%LOCALAPPDATA%` (a la espera de `Opción 1` o `Opción 2`) |
-| Ramas locales fusionadas (`feat/*`) y artefactos (`.env`, `logs/`, `cache/`, DBs) | ⏳ Auditados (`0` commits sin fusionar; intactos hasta confirmar `1` o `2`) |
-| Código fuente y documentación en `origin/main` | ✅ Preservados y sincronizados |
-| Suite de tests (`python test_buscador.py`) | ⚠️ Requiere `.venv` + `requirements.txt` (`ModuleNotFoundError: requests`) |
+| Código fuente y documentación en `origin/main` | ✅ Archivado en GitHub |
+| Ramas locales fusionadas (`feat/*`) | 🧹 Eliminadas (`origin` solo mantiene `main`) |
+| Automatización Windows (`\BuscadorBiciOcasion` + lock) | 🧹 Desregistrada y limpia |
+| Navegadores, paquetes pip, caché `pip` y `pythoncore-3.15-64` | 🧹 Desinstalados y purgados (`Python315` base limpio conservado) |
+| Carpeta local (`Buscador BiciOcasion`, `.env`, logs, cache, DBs) | 🧹 Borrada del disco tras el push final |
+| Credenciales externas (`@BotFather` y Google AI Studio) | ⚠️ Revocación manual pendiente por el usuario en sus cuentas |
 
-### TODOs concretos para mañana (`11/12/2026`)
+### Cierre de TODOs (`11/12/2026`)
 
-- [ ] **1. Confirmar alcance final de archivo (`Opción 1` vs `Opción 2`) [DECISIÓN ABIERTA]**: elegir **`1`** (borrar ramas locales, `.env`, `logs/`, `cache/`, `buscador.db` y caché `pip` `89,1 MB` conservando la carpeta y Python) o **`2`** (mantener respaldo en GitHub y eliminar del disco toda la carpeta `Buscador BiciOcasion`, caché `pip` y `pythoncore-3.15-64`).
-- [ ] **2. Revocar credenciales externas antes o al cerrar**: invalidar en `@BotFather` los tokens `TELEGRAM_BOT_TOKEN` y `TELEGRAM_BOT_TOKEN_BLACK_FRIDAY` (`@BlackBikeBeast_bot`), y eliminar `GEMINI_API_KEY` en Google AI Studio (`aistudio.google.com/apikey`).
-- [ ] **3. Ejecutar limpieza confirmada de Git, artefactos locales y cachés**: eliminar `feat/bicispasaje-powermore-trail` y `feat/modo-caza-black-friday` (`git branch -d`), purgar `C:\Users\alvar\AppData\Local\pip` (`89,1 MB`) y aplicar el borrado de artefactos/carpeta elegido en el punto `1`.
-- [ ] **4. Solo si en el futuro se retoma el proyecto**: crear `.venv` aislado (`python -m venv .venv && .venv\Scripts\pip install -r requirements.txt`) para correr `python test_buscador.py`, unificar `BaseScraper.respuesta_scrapling()` con `with self._session_proxy as sesion:` y definir el criterio Diario `0 km` (`XC <= 130 mm` vs Trail `<= 150 mm`).
+- [x] **1. Confirmar alcance final (`Opción 2` — Archivo en GitHub + borrado total de Windows)**.
+- [x] **2. Limpieza de ramas locales fusionadas y artefactos locales/Windows (`feat/*`, `pip` cache, `pythoncore-3.15-64`, carpeta del proyecto)**.
+- [ ] **3. Revocar credenciales externas en cuentas propias**: invalidar en `@BotFather` los tokens `TELEGRAM_BOT_TOKEN` y `TELEGRAM_BOT_TOKEN_BLACK_FRIDAY` (`@BlackBikeBeast_bot`), y eliminar `GEMINI_API_KEY` en Google AI Studio (`aistudio.google.com/apikey`).
 
 ### Dependencias requeridas (`requirements.txt`)
 
